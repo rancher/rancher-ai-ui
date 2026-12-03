@@ -101,6 +101,22 @@ describe('Console Actions', () => {
       .should('have.class', 'icon-play')
       .and('have.class', 'icon-lg')
       .and('not.have.class', 'icon-send');
+    chat.console().sendButton().find('.icon-send').should('not.exist');
+  });
+
+  it('The Send button should keep its aria-label', () => {
+    chat.console().sendButton().should('have.attr', 'aria-label', 'Send message');
+  });
+
+  it('The Send button should be disabled when the input is empty', () => {
+    chat.console().textarea().clear();
+    chat.console().sendButton().should('be.disabled');
+
+    chat.console().textarea().type('User request');
+    chat.console().sendButton().should('not.be.disabled');
+
+    chat.console().textarea().clear();
+    chat.console().sendButton().should('be.disabled');
   });
 
   it('It should send a message when clicking the Send button', () => {
@@ -117,6 +133,9 @@ describe('Console Actions', () => {
     // Verify that the stop button appears and the send button disappears after sending a message
     chat.console().sendButton().should('not.exist');
     chat.console().stopButton().should('exist');
+    // The Stop button is unaffected by the Send icon change
+    chat.console().stopButtonIcon().invoke('attr', 'class').should('match', /icon-(stop|close)/);
+    chat.console().stopButtonIcon().should('not.have.class', 'icon-play');
 
     const resultMessage = chat.getMessage(3);
 
