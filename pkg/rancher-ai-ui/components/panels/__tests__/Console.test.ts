@@ -84,14 +84,24 @@ describe('Console.vue - send button', () => {
   it('should render the play icon in the Send button', () => {
     const icon = mountWithButtons().find('[data-testid="rancher-ai-ui-chat-console-send-message"] i');
 
-    expect(icon.classes()).toContain('icon-play');
+    expect(icon.classes()).toStrictEqual(expect.arrayContaining(['icon', 'icon-lg', 'icon-play']));
     expect(icon.classes()).not.toContain('icon-send');
+  });
+
+  it('should keep the accessible label of the Send button', () => {
+    const button = mountWithButtons().find('[data-testid="rancher-ai-ui-chat-console-send-message"]');
+
+    expect(button.attributes('aria-label')).toBe('ai.console.actions.send');
   });
 
   it('should keep the stop icon in the Stop button while a response is pending', () => {
     const wrapper = mountWithButtons({ pendingResponse: true });
 
     expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-stop-message"] i').classes()).not.toContain('icon-play');
+    const stopIconClasses = wrapper.find('[data-testid="rancher-ai-ui-chat-console-stop-message"] i').classes();
+
+    expect(stopIconClasses).not.toContain('icon-play');
+    // getIconWithFallback returns 'icon-close' when 'icon-stop' is not available in the font
+    expect(stopIconClasses.some((c) => ['icon-stop', 'icon-close'].includes(c))).toBe(true);
   });
 });

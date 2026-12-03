@@ -57,6 +57,10 @@ export class ConsolePo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-stop-message"]');
   }
 
+  stopButtonIcon() {
+    return this.stopButton().find('i.icon');
+  }
+
   selectAgent() {
     return new SelectAgentPo();
   }

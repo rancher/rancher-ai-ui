@@ -97,7 +97,11 @@ describe('Console Actions', () => {
 
   it('It should render the play icon in the Send button', () => {
     chat.console().sendButtonIcon().should('have.class', 'icon-play');
+    chat.console().sendButtonIcon().should('have.class', 'icon-lg');
     chat.console().sendButtonIcon().should('not.have.class', 'icon-send');
+
+    // Verify that the send button keeps its accessible label
+    chat.console().sendButton().should('have.attr', 'aria-label', 'Send message');
 
     // Verify that the send button keeps its enabled/disabled behaviour
     chat.console().sendButton().should('be.disabled');
@@ -120,6 +124,10 @@ describe('Console Actions', () => {
     // Verify that the stop button appears and the send button disappears after sending a message
     chat.console().sendButton().should('not.exist');
     chat.console().stopButton().should('exist');
+
+    // Verify that the stop button icon is not affected by the send button icon change
+    chat.console().stopButtonIcon().should('not.have.class', 'icon-play');
+    chat.console().stopButtonIcon().invoke('attr', 'class').should('match', /\bicon-(stop|close)\b/);
 
     const resultMessage = chat.getMessage(3);
 
