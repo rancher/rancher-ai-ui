@@ -1,6 +1,8 @@
 import HomePagePo from '@rancher/cypress/e2e/po/pages/home.po';
 import ChatPo from '@/cypress/e2e/po/chat.po';
 import { ConsolePo } from '@/cypress/e2e/po/console.po';
+import { HistoryPo } from '@/cypress/e2e/po/history.po';
+import { AGENT_NAME, AGENT_NAMESPACE } from '@/cypress/e2e/blueprints/aiAgentApp';
 
 type FakeRecognitionMode = 'result' | 'not-allowed' | 'idle';
 
@@ -64,6 +66,7 @@ function removeSpeechRecognition() {
 describe('Feature: console-voice-input', () => {
   const chat = new ChatPo();
   const console = new ConsolePo();
+  const history = new HistoryPo();
 
   beforeEach(() => {
     cy.login();
@@ -71,6 +74,7 @@ describe('Feature: console-voice-input', () => {
   });
 
   afterEach(() => {
+    cy.clearLLMResponses();
     cy.cleanChatHistory();
   });
 
@@ -142,5 +146,60 @@ describe('Feature: console-voice-input', () => {
       .should('exist')
       .and('contain.text', 'Microphone access was denied');
     console.textarea().should('not.be.disabled');
+  });
+
+  it('Test 5: recognized speech makes the input grow to fit the text', () => {
+    const longTranscript = Array(12).fill('list every pod running in the default namespace of the local cluster').join(' ');
+
+    stubSpeechRecognition('result', longTranscript);
+    chat.open();
+    chat.isReady();
+
+    console.textarea().invoke('outerHeight').then((initialHeight) => {
+      console.voiceInputButton().click();
+
+      console.textarea().should('have.value', longTranscript);
+      console.textarea().invoke('outerHeight').should('be.gt', initialHeight as number);
+    });
+  });
+
+  it('Test 6: the voice input button is disabled and listening stops when the console becomes disabled', () => {
+    stubSpeechRecognition('idle');
+    chat.open();
+    chat.isReady();
+
+    console.voiceInputButton().should('not.be.disabled').click();
+    console.voiceInputButton().should('have.attr', 'aria-pressed', 'true');
+
+    // The AI agent deployment goes away: the chat is disabled while listening
+    cy.window().then((win: any) => {
+      const store = win.$globalApp.$store;
+
+      store.commit('management/remove', store.getters['management/byId']('apps.deployment', `${ AGENT_NAMESPACE }/${ AGENT_NAME }`));
+    });
+
+    console.voiceInputButton()
+      .should('be.disabled')
+      .and('have.attr', 'aria-pressed', 'false')
+      .and('not.have.class', 'listening');
+  });
+
+  it('Test 7: listening stops when the active chat changes', () => {
+    stubSpeechRecognition('idle');
+    chat.open();
+    chat.isReady();
+    chat.getMessage(1).isCompleted();
+
+    console.voiceInputButton().click();
+    console.voiceInputButton().should('have.attr', 'aria-pressed', 'true');
+
+    history.open();
+    history.createChat();
+    chat.getMessage(1).isCompleted();
+
+    console.voiceInputButton()
+      .should('have.attr', 'aria-pressed', 'false')
+      .and('not.have.class', 'listening');
+    cy.window().its('__speechRecognitionStarted').should('eq', 1);
   });
 });
