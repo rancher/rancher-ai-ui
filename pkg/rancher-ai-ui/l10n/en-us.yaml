@@ -187,9 +187,19 @@ ai:
     actions:
       stop: Stop message
       send: Send message
+      speech:
+        start: Start voice input
+        stop: Stop voice input
     addContext:
       label: Add context
       snapshot: Take a snapshot of the UI
+    speech:
+      errors:
+        notAllowed: Microphone access was denied. Allow microphone access in your browser to use voice input.
+        noSpeech: No speech was detected. Please try again.
+        network: Voice input failed because of a network error. Please try again.
+        audioCapture: No microphone was found. Make sure a microphone is connected and configured.
+        generic: Voice input failed. Please try again.
     tokenUsage:
       title: Overall Usage
       label: 'Tokens used:'

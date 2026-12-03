@@ -57,6 +57,7 @@ import { useContextComposable } from './useContextComposable';
 import { useAIAgentApiComposable } from './useAIAgentApiComposable';
 import { useToolsComposable } from './useToolsComposable';
 import { useLocalStorageComposable } from './useLocalStorageComposable';
+import { useInputComposable } from './useInputComposable';
 import AuthenticationHandler from '../handlers/authentication';
 import Notifications from '../handlers/notification';
 
@@ -91,6 +92,7 @@ export function useChatMessageComposable(
   const { selectContext, selectedContext } = useContextComposable();
   const { toolsSelector } = useToolsComposable();
   const { refreshMcpAuthenticationToken, fetchUIToolsCalls, fetchChatUsage } = useAIAgentApiComposable();
+  const { clearConsoleWarnings } = useInputComposable();
 
   const principal = store.getters['rancher/byId'](NORMAN.PRINCIPAL, store.getters['auth/principalId']) || {};
 
@@ -182,6 +184,8 @@ export function useChatMessageComposable(
   }
 
   function sendMessage(msg: string | Message, ws: WebSocket) {
+    clearConsoleWarnings();
+
     let role = Role.User;
 
     let summaryContent = '';
