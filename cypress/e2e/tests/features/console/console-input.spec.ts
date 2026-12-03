@@ -141,4 +141,27 @@ describe('Feature: console-input', () => {
       cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('console-input-test-7-verify-results-popover');
     });
   });
+
+  describe('Send button', () => {
+    it('Test 8: Send button renders the play icon instead of the send icon', () => {
+      console.sendButton().should('be.visible');
+      console.sendButtonIcon()
+        .should('have.class', 'icon-play')
+        .and('not.have.class', 'icon-send');
+      console.sendButton().find('.icon-send').should('not.exist');
+
+      cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('console-input-test-8-send-button-play-icon');
+    });
+
+    it('Test 9: Send button behaviour is unchanged with the play icon', () => {
+      console.sendButton().should('be.disabled');
+
+      cy.enqueueLLMResponse({ text: 'Hello from AI.' });
+      console.textarea().type('Play icon prompt');
+      console.sendButton().should('not.be.disabled').click();
+      chat.getMessage(3).isCompleted();
+
+      console.sendButtonIcon().should('have.class', 'icon-play');
+    });
+  });
 });
