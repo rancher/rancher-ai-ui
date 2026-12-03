@@ -95,6 +95,14 @@ describe('Console Actions', () => {
     welcomeMessage.isCompleted();
   });
 
+  it('The Send button should render the play icon instead of the send icon', () => {
+    chat.console().sendButton().should('be.visible');
+    chat.console().sendButtonIcon()
+      .should('have.class', 'icon-play')
+      .and('have.class', 'icon-lg')
+      .and('not.have.class', 'icon-send');
+  });
+
   it('It should send a message when clicking the Send button', () => {
     cy.enqueueLLMResponse(longResponsePayload);
 

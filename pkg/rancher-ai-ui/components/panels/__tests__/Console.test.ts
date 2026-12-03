@@ -18,7 +18,7 @@ jest.mock('../../../composables/useInputComposable', () => ({
 jest.mock('@components/RcButton/RcButton.vue', () => ({
   default:    {
     name:     'RcButton',
-    template: '<button />'
+    template: '<button><slot /></button>'
   }
 }));
 jest.mock('../../agent/SelectAgent.vue', () => ({
@@ -69,5 +69,19 @@ describe('Console.vue - token usage', () => {
 
     expect(tokenUsageRow(wrapper).classList).not.toContain('token-usage-placeholder');
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
+  });
+});
+
+describe('Console.vue - send button', () => {
+  it('should render the play icon instead of the send icon', () => {
+    const wrapper = shallowMount(Console, {
+      props:  { activeChatId: '' },
+      global: { renderStubDefaultSlot: true }
+    });
+    const icon = wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"] i');
+
+    expect(icon.exists()).toBe(true);
+    expect(icon.classes()).toStrictEqual(expect.arrayContaining(['icon', 'icon-lg', 'icon-play']));
+    expect(icon.classes()).not.toContain('icon-send');
   });
 });
