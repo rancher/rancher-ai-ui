@@ -147,8 +147,10 @@ describe('Feature: console-input', () => {
       console.sendButton().should('be.visible');
       console.sendButtonIcon()
         .should('have.class', 'icon-play')
+        .and('have.class', 'icon-lg')
         .and('not.have.class', 'icon-send');
       console.sendButton().find('.icon-send').should('not.exist');
+      console.sendButton().should('have.attr', 'aria-label', 'Send message');
 
       cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('console-input-test-8-send-button-play-icon');
     });
@@ -156,11 +158,58 @@ describe('Feature: console-input', () => {
     it('Test 9: Send button behaviour is unchanged with the play icon', () => {
       console.sendButton().should('be.disabled');
 
+      console.textarea().type('   ');
+      console.sendButton().should('be.disabled');
+      console.textarea().clear();
+
       cy.enqueueLLMResponse({ text: 'Hello from AI.' });
       console.textarea().type('Play icon prompt');
       console.sendButton().should('not.be.disabled').click();
+      chat.getMessage(2).containsText('Play icon prompt');
       chat.getMessage(3).isCompleted();
 
+      console.sendButtonIcon().should('have.class', 'icon-play');
+
+      cy.enqueueLLMResponse({ text: 'Hello again from AI.' });
+      console.sendMessage('Enter key prompt');
+      chat.getMessage(4).containsText('Enter key prompt');
+      chat.getMessage(5).isCompleted();
+
+      console.sendButtonIcon().should('have.class', 'icon-play');
+    });
+
+    it('Test 10: Stop button is unchanged while a response is pending', () => {
+      cy.enqueueLLMResponse({
+        text: [
+          'very very very very very very very very',
+          ' very very very very very very very very',
+          ' very very very very very very very very',
+          ' very very very very very very very very',
+          ' very very very very very very very very',
+          ' very very very very very very very very',
+          ' very very very very very very very very',
+          ' very very very very very very very very',
+          ' long response'
+        ],
+      });
+      console.sendMessage('Pending prompt');
+
+      console.sendButton().should('not.exist');
+      console.stopButton()
+        .should('be.visible')
+        .and('have.attr', 'aria-label', 'Stop message')
+        .find('i')
+        .should(($el) => {
+          expect(['icon-stop', 'icon-close'].some((c) => $el.hasClass(c))).to.equal(true);
+          expect($el.hasClass('icon-play')).to.equal(false);
+        });
+
+      cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('console-input-test-10-stop-button-pending');
+
+      console.stopMessage();
+      chat.getMessage(3).isCompleted();
+
+      console.stopButton().should('not.exist');
       console.sendButtonIcon().should('have.class', 'icon-play');
     });
   });

@@ -78,7 +78,7 @@ describe('Console.vue - send button', () => {
     const sendButton = wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"]');
 
     expect(sendButton.exists()).toBe(true);
-    expect(sendButton.find('i.icon-play').exists()).toBe(true);
+    expect(sendButton.find('i.icon-play.icon-lg').exists()).toBe(true);
     expect(sendButton.find('.icon-send').exists()).toBe(false);
   });
 });
