@@ -49,6 +49,10 @@ export class ConsolePo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-send-message"]');
   }
 
+  sendButtonIcon() {
+    return this.sendButton().find('i');
+  }
+
   stopButton() {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-stop-message"]');
   }

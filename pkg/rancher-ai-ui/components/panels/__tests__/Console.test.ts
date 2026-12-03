@@ -71,3 +71,20 @@ describe('Console.vue - token usage', () => {
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
   });
 });
+
+describe('Console.vue - send button', () => {
+  const RcButtonStub = { template: '<button v-bind="$attrs"><slot /></button>' };
+
+  it('should render the play icon instead of the send icon', () => {
+    const wrapper = shallowMount(Console, {
+      props:  { activeChatId: '' },
+      global: { stubs: { RcButton: RcButtonStub } }
+    });
+
+    const icon = wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"] i');
+
+    expect(icon.exists()).toBe(true);
+    expect(icon.classes()).toContain('icon-play');
+    expect(icon.classes()).not.toContain('icon-send');
+  });
+});
