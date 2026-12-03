@@ -169,7 +169,7 @@ describe('Console.vue - voice input', () => {
     const wrapper = mountConsole();
 
     await wrapper.find(voiceButtonSelector).trigger('click');
-    await wrapper.setProps({ disabled: true });
+    await wrapper.setProps({ disabled: true } as any);
 
     const button = wrapper.find(voiceButtonSelector);
 
@@ -182,7 +182,7 @@ describe('Console.vue - voice input', () => {
     const wrapper = mountConsole({ activeChatId: 'chat-1' });
 
     await wrapper.find(voiceButtonSelector).trigger('click');
-    await wrapper.setProps({ activeChatId: 'chat-2' });
+    await wrapper.setProps({ activeChatId: 'chat-2' } as any);
 
     expect(FakeRecognition.instances[0].abort).toHaveBeenCalled();
     expect(wrapper.find(voiceButtonSelector).attributes('aria-pressed')).toBe('false');
