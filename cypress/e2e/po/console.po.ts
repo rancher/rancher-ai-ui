@@ -53,6 +53,14 @@ export class ConsolePo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-stop-message"]');
   }
 
+  speechButton() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-speech-toggle"]');
+  }
+
+  speechError() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-speech-error"]');
+  }
+
   selectAgent() {
     return new SelectAgentPo();
   }

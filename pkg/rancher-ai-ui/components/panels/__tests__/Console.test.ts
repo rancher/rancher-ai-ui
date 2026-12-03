@@ -5,13 +5,17 @@ import Console from '../Console.vue';
 jest.mock('@shell/composables/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 jest.mock('vuex', () => ({ useStore: () => ({}) }));
 
+const mockInputText = ref('');
+const mockUpdateInput = jest.fn();
+const mockSetConsoleRef = jest.fn();
+
 jest.mock('../../../composables/useInputComposable', () => ({
   useInputComposable: () => ({
-    inputText:         ref(''),
-    updateInput:       jest.fn(),
+    inputText:         mockInputText,
+    updateInput:       mockUpdateInput,
     cleanInput:        (value: string) => value,
     cleanInputAndTags: (value: string) => value,
-    setConsoleRef:     jest.fn(),
+    setConsoleRef:     mockSetConsoleRef,
   })
 }));
 
@@ -173,5 +177,241 @@ describe('Console.vue - add context', () => {
 
     expect(hint(wrapper).exists()).toBe(true);
     expect(addContext(wrapper).props('active')).toBe(true);
+  });
+});
+
+describe('Console.vue - speech recognition', () => {
+  class FakeSpeechRecognition {
+    static instances: FakeSpeechRecognition[] = [];
+
+    onresult: any = null;
+    onerror: any = null;
+    onend: any = null;
+    start = jest.fn();
+    stop = jest.fn();
+    abort = jest.fn();
+
+    constructor() {
+      FakeSpeechRecognition.instances.push(this);
+    }
+  }
+
+  const speechButton = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-speech-toggle"]');
+  const click = async(wrapper: ReturnType<typeof shallowMount>) => {
+    speechButton(wrapper).element.dispatchEvent(new Event('click'));
+    await nextTick();
+  };
+  const mountConsole = (props: Record<string, any> = {}) => shallowMount(Console, {
+    props:  props as any,
+    global: { directives: { 'clean-tooltip': jest.fn() } }
+  });
+
+  beforeEach(() => {
+    FakeSpeechRecognition.instances = [];
+    mockInputText.value = '';
+    mockUpdateInput.mockClear();
+    (window as any).SpeechRecognition = FakeSpeechRecognition;
+  });
+
+  afterEach(() => {
+    delete (window as any).SpeechRecognition;
+  });
+
+  it('should hide the microphone button when speech recognition is not supported', () => {
+    delete (window as any).SpeechRecognition;
+
+    const wrapper = mountConsole();
+
+    expect(speechButton(wrapper).exists()).toBe(false);
+    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"]').exists()).toBe(true);
+  });
+
+  it('should toggle listening when clicking the microphone button', async() => {
+    const wrapper = mountConsole();
+
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('false');
+    expect(speechButton(wrapper).attributes('aria-label')).toBe('ai.console.actions.speech.start');
+
+    await click(wrapper);
+
+    const recognition = FakeSpeechRecognition.instances[0];
+
+    expect(recognition.start).toHaveBeenCalled();
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('true');
+    expect(speechButton(wrapper).attributes('aria-label')).toBe('ai.console.actions.speech.stop');
+    expect(speechButton(wrapper).classes()).toContain('listening');
+
+    await click(wrapper);
+
+    expect(recognition.stop).toHaveBeenCalled();
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('false');
+  });
+
+  it.each(['Enter', ' '])('should toggle listening when pressing "%s" on the microphone button', async(key) => {
+    const wrapper = mountConsole();
+    const press = async(repeat = false) => {
+      speechButton(wrapper).element.dispatchEvent(new KeyboardEvent('keydown', {
+        key,
+        repeat,
+        cancelable: true
+      }));
+      await nextTick();
+    };
+
+    await press();
+
+    const recognition = FakeSpeechRecognition.instances[0];
+
+    expect(recognition.start).toHaveBeenCalledTimes(1);
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('true');
+    expect(speechButton(wrapper).attributes('aria-label')).toBe('ai.console.actions.speech.stop');
+
+    await press(true);
+
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('true');
+
+    await press();
+
+    expect(recognition.stop).toHaveBeenCalled();
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('false');
+    expect(speechButton(wrapper).attributes('aria-label')).toBe('ai.console.actions.speech.start');
+  });
+
+  it('should show the spoken words in the input as they are recognized, without sending them', async() => {
+    mockInputText.value = 'Hello';
+
+    const wrapper = mountConsole();
+
+    await click(wrapper);
+
+    const recognition = FakeSpeechRecognition.instances[0];
+    const emitResult = (transcript: string, isFinal: boolean) => {
+      const result: any = [{ transcript }];
+
+      result.isFinal = isFinal;
+      recognition.onresult({
+        resultIndex: 0,
+        results:     [result]
+      });
+    };
+
+    emitResult('show', false);
+    expect(mockUpdateInput).toHaveBeenLastCalledWith('Hello show');
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('true');
+
+    emitResult('show me the pods', false);
+    expect(mockUpdateInput).toHaveBeenLastCalledWith('Hello show me the pods');
+
+    emitResult('show me the pods', true);
+    await nextTick();
+
+    expect(mockUpdateInput).toHaveBeenLastCalledWith('Hello show me the pods');
+    expect(recognition.stop).toHaveBeenCalled();
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('false');
+    expect(wrapper.emitted('input:content')).toBeUndefined();
+  });
+
+  it('should reset the listening state and show an error when recognition fails', async() => {
+    const wrapper = mountConsole();
+
+    await click(wrapper);
+    FakeSpeechRecognition.instances[0].onerror({ error: 'not-allowed' });
+    await nextTick();
+
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('false');
+
+    const banner = wrapper.find('[data-testid="rancher-ai-ui-chat-console-speech-error"]');
+
+    expect(banner.exists()).toBe(true);
+    expect(banner.attributes('label')).toBe('ai.console.speech.errors.notAllowed');
+  });
+
+  describe('no speech warning', () => {
+    const speechBanner = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-speech-error"]');
+    const showNoSpeech = async(wrapper: ReturnType<typeof shallowMount>) => {
+      await click(wrapper);
+      FakeSpeechRecognition.instances[FakeSpeechRecognition.instances.length - 1].onerror({ error: 'no-speech' });
+      await nextTick();
+    };
+
+    it('should be shown as a warning', async() => {
+      const wrapper = mountConsole();
+
+      await showNoSpeech(wrapper);
+
+      expect(speechBanner(wrapper).attributes('label')).toBe('ai.console.speech.errors.noSpeech');
+      expect(speechBanner(wrapper).attributes('color')).toBe('warning');
+    });
+
+    it('should be cleared when clicking the send button', async() => {
+      const wrapper = mountConsole();
+
+      await showNoSpeech(wrapper);
+      wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"]').element.dispatchEvent(new Event('click'));
+      await nextTick();
+
+      expect(speechBanner(wrapper).exists()).toBe(false);
+    });
+
+    it('should be cleared when typing in the input', async() => {
+      const wrapper = mountConsole();
+
+      await showNoSpeech(wrapper);
+      await wrapper.find('textarea').trigger('input');
+
+      expect(speechBanner(wrapper).exists()).toBe(false);
+    });
+
+    it('should be cleared when a message is sent from outside the console', async() => {
+      const wrapper = mountConsole();
+
+      await showNoSpeech(wrapper);
+      // sendMessage clears it through the console ref shared by useInputComposable
+      mockSetConsoleRef.mock.lastCall[0].clearWarnings();
+      await nextTick();
+
+      expect(speechBanner(wrapper).exists()).toBe(false);
+    });
+
+    it('should be cleared when pressing the microphone again', async() => {
+      const wrapper = mountConsole();
+
+      await showNoSpeech(wrapper);
+      await click(wrapper);
+
+      expect(speechBanner(wrapper).exists()).toBe(false);
+    });
+  });
+
+  it('should disable the microphone button and stop listening while a response is pending', async() => {
+    const wrapper = mountConsole();
+
+    await click(wrapper);
+
+    const recognition = FakeSpeechRecognition.instances[0];
+
+    await wrapper.setProps({ pendingResponse: { id: 'pending' } } as any);
+
+    expect(recognition.stop).toHaveBeenCalled();
+    expect(speechButton(wrapper).attributes('disabled')).toBe('true');
+    expect(speechButton(wrapper).attributes('aria-pressed')).toBe('false');
+  });
+
+  it('should disable the microphone button when the console is disabled', () => {
+    const wrapper = mountConsole({ disabled: true });
+
+    expect(speechButton(wrapper).attributes('disabled')).toBe('true');
+  });
+
+  it('should stop the recognition when the console is unmounted', async() => {
+    const wrapper = mountConsole();
+
+    await click(wrapper);
+
+    const recognition = FakeSpeechRecognition.instances[0];
+
+    wrapper.unmount();
+
+    expect(recognition.abort).toHaveBeenCalled();
   });
 });
