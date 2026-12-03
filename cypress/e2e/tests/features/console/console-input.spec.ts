@@ -193,6 +193,8 @@ describe('Feature: console-input', () => {
         ],
       });
       console.sendMessage('Pending prompt');
+      chat.getMessage(2).containsText('Pending prompt');
+      chat.getMessage(3).self().should('exist');
 
       console.sendButton().should('not.exist');
       console.stopButton()
