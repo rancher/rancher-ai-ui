@@ -187,6 +187,10 @@ ai:
     actions:
       stop: Stop message
       send: Send message
+      voice:
+        start: Start voice input
+        stop: Stop voice input
+        permissionDenied: Microphone access was denied. Allow microphone access in your browser settings to use voice input.
     tokenUsage:
       title: Overall Usage
       label: 'Tokens used:'
