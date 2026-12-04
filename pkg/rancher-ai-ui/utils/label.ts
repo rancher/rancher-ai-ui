@@ -1,4 +1,5 @@
 import { startCase } from 'lodash';
+// @ts-expect-error FIXME: no type declarations for js-yaml
 import * as jsyaml from 'js-yaml';
 import { ConfirmationActionType, FormattedMessage, Message, Translate } from '../types';
 

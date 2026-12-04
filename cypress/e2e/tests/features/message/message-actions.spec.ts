@@ -139,4 +139,35 @@ describe('Feature: message-actions', () => {
 
     cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('message-actions-test-7-copy-external-tool');
   });
+
+  it('Test 8: Copy AI response with only an external tool call (no message text)', () => {
+    const payload = JSON.stringify({
+      type: 'external',
+      name: 'externalTool',
+      args: 'kubectl get pods'
+    });
+
+    cy.window().then((win) => {
+      cy.stub(win.navigator.clipboard, 'writeText').as('clipboardWrite').resolves();
+    });
+
+    cy.enqueueLLMResponse({ text: [`<confirmation-response>${ payload }</confirmation-response>`] });
+    chat.sendMessage('Run the external tool without text');
+
+    const confirmationRequestMessage = chat.getMessage(3);
+
+    confirmationRequestMessage.self().should('contain.text', 'Calling tool: externalTool');
+    confirmationRequestMessage.cancelButton().click();
+    confirmationRequestMessage.isCanceled();
+
+    confirmationRequestMessage.copyButton().click();
+
+    cy.get('@clipboardWrite').should('have.been.calledWith', [
+      'Calling tool: externalTool',
+      'With args:',
+      'kubectl get pods',
+    ].join('\n'));
+
+    cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('message-actions-test-8-copy-external-tool-only');
+  });
 });
