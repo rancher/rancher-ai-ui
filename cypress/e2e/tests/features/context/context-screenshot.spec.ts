@@ -46,11 +46,21 @@ describe('Feature: UI screenshot context', () => {
     chatConsole.screenshotHint().should('be.visible');
     chatConsole.screenshotButton().should('have.attr', 'aria-pressed', 'true');
 
+    // The highlight is a click-through (pointer-events: none) fixed overlay, which Cypress' visibility
+    // check reports as covered, so assert its display and geometry instead.
     cy.get(SCREENSHOT_AREA).first().trigger('mousemove', { force: true });
-    chatConsole.screenshotHighlight().should('be.visible');
+    chatConsole.screenshotHighlight().should('have.css', 'display', 'block');
+    cy.get(SCREENSHOT_AREA).first().then(($area) => {
+      const rect = $area[0].getBoundingClientRect();
+
+      chatConsole.screenshotHighlight().should(($h) => {
+        expect(parseFloat($h[0].style.width)).to.be.closeTo(rect.width, 1);
+        expect(parseFloat($h[0].style.height)).to.be.closeTo(rect.height, 1);
+      });
+    });
 
     chatConsole.textarea().trigger('mousemove', { force: true });
-    chatConsole.screenshotHighlight().should('not.be.visible');
+    chatConsole.screenshotHighlight().should('have.css', 'display', 'none');
 
     chatConsole.cancelScreenshot();
   });
