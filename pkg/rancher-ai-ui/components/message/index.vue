@@ -8,7 +8,7 @@ import {
   ToolActionEventType, Message
 } from '../../types';
 import { ToolName } from '../tools/types';
-import { extractMessageText } from '../../utils/label';
+import { extractMessageText, extractMessageCopyText } from '../../utils/label';
 import Tools from '../tools/index.vue';
 import ResourceButtons from './resource-buttons/index.vue';
 import RouteButtons from './route-buttons/index.vue';
@@ -54,13 +54,11 @@ const isThinking = computed(() => props.message.role === RoleEnum.Assistant &&
 );
 
 function handleCopy() {
-  let text = extractMessageText(props.message);
+  const text = extractMessageCopyText(props.message, t, cleanInputAndTags);
 
   if (!text) {
     return;
   }
-
-  text = cleanInputAndTags(text);
 
   navigator.clipboard.writeText(text);
 }
