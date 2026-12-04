@@ -89,18 +89,19 @@ const getters = {
     return out;
   },
 
-  transient: (state: State) => {
+  manual: (state: State) => {
     return state.context || [];
   },
 
+  transient: (state: State, getters: any) => {
+    return getters.manual;
+  },
+
   /**
-   * Gets all active context.
-   *
-   * This includes context from the current cluster, active namespaces,
-   * default context from the main Rancher UI, and any transient context
-   * added specifically for Rancher AI.
+   * Gets all context provided by the Rancher UI (current cluster, active namespaces,
+   * resource details namespace, and default UI context).
    */
-  all: (state: State, getters: any, rootState: any, rootGetters: any) => {
+  provided: (state: State, getters: any, rootState: any, rootGetters: any) => {
     const t = rootGetters['i18n/t'];
 
     // Get current cluster from the store
@@ -148,18 +149,26 @@ const getters = {
       value:       resourceDetailsContext?.value?.namespace
     }] : [];
 
-    const all = [
+    const provided = [
       ...activeCluster,
       ...activeNamespaces,
       ...resourceNamespaceCtx,
       ...getters.default,
-      ...state.context,
     ];
 
-    const unique = all.filter((item, index, self) => index === self.findIndex((c) => c.tag === item.tag && c.value === item.value)
-    );
+    return provided.filter((item, index, self) => index === self.findIndex((c) => c.tag === item.tag && c.value === item.value));
+  },
 
-    return unique;
+  /**
+   * Gets all active context (provided by Rancher UI + manually added).
+   */
+  all: (state: State, getters: any) => {
+    const all = [
+      ...getters.provided,
+      ...getters.manual,
+    ];
+
+    return all.filter((item, index, self) => index === self.findIndex((c) => c.tag === item.tag && c.value === item.value));
   }
 };
 
@@ -172,6 +181,10 @@ const mutations = {
         state.context.push(context);
       }
     });
+  },
+
+  remove(state: State, tag: string) {
+    state.context = state.context.filter((c) => c.tag !== tag);
   },
 
   reset(state: State) {
