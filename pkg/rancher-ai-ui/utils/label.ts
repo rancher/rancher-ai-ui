@@ -1,5 +1,7 @@
 import { startCase } from 'lodash';
-import { FormattedMessage } from '../types';
+// @ts-expect-error FIXME: no type declarations for js-yaml
+import * as jsyaml from 'js-yaml';
+import { ConfirmationActionType, FormattedMessage, Message, Translate } from '../types';
 
 /**
  * Converts a URL to a label by extracting and formatting the last path segment
@@ -50,4 +52,47 @@ export function extractMessageText(message: FormattedMessage): string {
   }
 
   return text.trim();
+}
+
+/**
+ * Extracts the plain text of the external (custom agent / MCP) tool calls of a message confirmation,
+ * matching what the Confirmation component shows: tool name, args (YAML) and warning detail.
+ */
+export function extractExternalToolsText(message: Message, t: Translate): string {
+  const toolLabel = t('ai.confirmation.message.operation.external.tool', {}, true);
+  const argsLabel = t('ai.confirmation.message.operation.external.args', {}, true);
+
+  return (message.confirmation?.actions || [])
+    .filter((action) => action?.type === ConfirmationActionType.External && action.tool?.name && action.tool?.args !== undefined)
+    .map((action) => {
+      const { name, args } = action.tool!;
+      let argsStr: string;
+
+      try {
+        argsStr = typeof args === 'string' ? args : jsyaml.dump(args, { lineWidth: -1 });
+      } catch {
+        argsStr = String(args);
+      }
+
+      const lines = [`${ toolLabel }: ${ name }`, `${ argsLabel }:`, argsStr.trim(), action.detail?.trim()];
+
+      return lines.filter((line) => !!line).join('\n');
+    })
+    .join('\n\n');
+}
+
+/**
+ * Builds the text copied to the clipboard for a message: the message text (optionally cleaned)
+ * followed by the external tool calls of its confirmation, if any.
+ */
+// eslint-disable-next-line no-unused-vars
+export function extractMessageCopyText(message: FormattedMessage, t: Translate, cleanText?: (text: string) => string): string {
+  let text = extractMessageText(message);
+
+  if (text && cleanText) {
+    text = cleanText(text);
+  }
+
+  // Tool text is appended after cleaning so args such as '<none>' are not stripped as tags
+  return [text, extractExternalToolsText(message, t)].filter((part) => !!part).join('\n\n');
 }

@@ -357,4 +357,28 @@ describe('Feature: chat-panel-menu', () => {
 
     cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('chat-panel-menu-test-15-focus-kept');
   });
+
+  it('Test 16: Keyboard shortcut Ctrl+Shift+C (Copy last message) includes the external tool name and args', () => {
+    const payload = JSON.stringify({
+      type: 'external',
+      name: 'externalTool',
+      args: { id: 'my-id' }
+    });
+
+    cy.enqueueLLMResponse({ text: ['Let me begin with the implementation.', `<confirmation-response>${ payload }</confirmation-response>`] });
+    chat.sendMessage('Run the external tool');
+    chat.getMessage(3).self().should('contain.text', 'Calling tool: externalTool');
+
+    cy.window().then((win) => {
+      cy.stub(win.navigator.clipboard, 'writeText').as('clipboardWrite').resolves();
+    });
+
+    cy.get('[data-testid="rancher-ai-ui-chat-container"]').type('{ctrl}{shift}c');
+
+    cy.get('@clipboardWrite').should('have.been.calledOnce');
+    cy.get('@clipboardWrite').should('have.been.calledWith', 'Let me begin with the implementation.\n\nCalling tool: externalTool\nWith args:\nid: my-id');
+
+    chat.getMessage(3).cancelButton().click();
+    chat.getMessage(3).isCanceled();
+  });
 });

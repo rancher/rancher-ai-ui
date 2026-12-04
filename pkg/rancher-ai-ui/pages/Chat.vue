@@ -8,7 +8,8 @@ import { PRODUCT_NAME } from '../product';
 import {
   Agent, AgentState, AIServiceState, ConnectionPhase, FormattedMessage, HistoryChat, Message, MessageInternalSource, MessagePhase, Preferences, Role, SessionKey, StorageKey, StorageType
 } from '../types';
-import { extractMessageText } from '../utils/label';
+import { useI18n } from '@shell/composables/useI18n';
+import { extractMessageText, extractMessageCopyText } from '../utils/label';
 import Chat from '../handlers/chat';
 import Notifications from '../handlers/notification/index';
 import { useConnectionComposable } from '../composables/useConnectionComposable';
@@ -39,6 +40,7 @@ import InstallAgent from '../components/install/InstallAgent.vue';
 
 const CHAT_ID = 'default';
 const store = useStore();
+const { t } = useI18n(store);
 
 const {
   hasPermissions,
@@ -282,13 +284,9 @@ function copyLastAssistantMessage() {
     return;
   }
 
-  let text = extractMessageText(lastAssistantMessage);
+  const text = extractMessageCopyText(lastAssistantMessage, t, lastAssistantMessage.summaryContent ? cleanInputAndTags : undefined);
 
   if (text) {
-    if (lastAssistantMessage.summaryContent) {
-      text = cleanInputAndTags(text);
-    }
-
     navigator.clipboard.writeText(text);
   }
 }
