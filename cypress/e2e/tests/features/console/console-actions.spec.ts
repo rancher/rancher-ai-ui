@@ -119,6 +119,11 @@ describe('Console Actions', () => {
     chat.console().stopButton().should('not.exist');
   });
 
+  it('It should display the play icon on the Send button', () => {
+    chat.console().sendButton().find('i.icon-play').should('exist');
+    chat.console().sendButton().find('i.icon-send').should('not.exist');
+  });
+
   it('It should stop a message when clicking the Stop button', () => {
     cy.enqueueLLMResponse(longResponsePayload);
 
