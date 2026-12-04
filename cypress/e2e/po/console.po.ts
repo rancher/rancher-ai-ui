@@ -112,4 +112,33 @@ export class ConsolePo extends ComponentPo {
   tokenUsagePartial() {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-token-usage-partial"]');
   }
+
+  screenshotButton() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-screenshot"]');
+  }
+
+  screenshotHint() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-screenshot-hint"]');
+  }
+
+  /**
+   * Highlight overlay rendered on the page while selecting a UI area (outside the chat panel).
+   */
+  screenshotHighlight() {
+    return cy.get('[data-testid="rancher-ai-ui-screenshot-highlight"]');
+  }
+
+  /**
+   * Starts the area selection and selects the given element of the Rancher UI.
+   * `trigger` dispatches the events on the element itself, so the whole element is selected.
+   */
+  takeScreenshot(areaSelector: string) {
+    this.screenshotButton().click();
+    this.screenshotHighlight().should('exist');
+    cy.get(areaSelector).first().trigger('mousemove', { force: true }).trigger('click', { force: true });
+  }
+
+  cancelScreenshot() {
+    return cy.document().trigger('keydown', { key: 'Escape' });
+  }
 }

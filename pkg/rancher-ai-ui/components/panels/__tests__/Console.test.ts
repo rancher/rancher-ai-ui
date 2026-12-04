@@ -21,6 +21,22 @@ jest.mock('@components/RcButton/RcButton.vue', () => ({
     template: '<button />'
   }
 }));
+jest.mock('@components/Banner/Banner.vue', () => ({
+  default:    {
+    name:     'Banner',
+    template: '<div />'
+  }
+}));
+const mockIsSelecting = ref(false);
+const mockToggleSelection = jest.fn();
+
+jest.mock('../../../composables/useScreenshotComposable', () => ({
+  useScreenshotComposable: () => ({
+    isSelecting:     mockIsSelecting,
+    toggleSelection: mockToggleSelection,
+    stopSelection:   jest.fn(),
+  })
+}));
 jest.mock('../../agent/SelectAgent.vue', () => ({
   default:    {
     name:     'SelectAgent',
@@ -48,11 +64,16 @@ jest.mock('../../console/TokenUsage.vue', () => ({
   }
 }));
 
+const global = { directives: { 'clean-tooltip': jest.fn() } };
+
 describe('Console.vue - token usage', () => {
   const tokenUsageRow = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findComponent({ name: 'TokenUsage' }).element.parentElement!;
 
   it('should keep the token usage space but hide it until the chat starts', () => {
-    const wrapper = shallowMount(Console, { props: { activeChatId: '' } });
+    const wrapper = shallowMount(Console, {
+      props: { activeChatId: '' },
+      global
+    });
 
     expect(wrapper.findComponent({ name: 'TokenUsage' }).exists()).toBe(true);
     expect(tokenUsageRow(wrapper).classList).toContain('token-usage-placeholder');
@@ -64,10 +85,42 @@ describe('Console.vue - token usage', () => {
       props: {
         activeChatId: 'chat-1',
         chatUsage:    usage
-      } as any
+      } as any,
+      global
     });
 
     expect(tokenUsageRow(wrapper).classList).not.toContain('token-usage-placeholder');
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
+  });
+});
+
+describe('Console.vue - screenshot', () => {
+  const screenshotButton = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-screenshot"]');
+  const hint = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-screenshot-hint"]');
+
+  beforeEach(() => {
+    mockIsSelecting.value = false;
+    mockToggleSelection.mockClear();
+  });
+
+  it('should render an accessible screenshot button that toggles the area selection', async() => {
+    const wrapper = shallowMount(Console, { global });
+    const button = screenshotButton(wrapper);
+
+    expect(button.attributes('aria-label')).toBe('ai.console.actions.screenshot.start');
+
+    await button.trigger('click');
+
+    expect(mockToggleSelection).toHaveBeenCalledTimes(1);
+    expect(hint(wrapper).exists()).toBe(false);
+  });
+
+  it('should show the selection hint and cancel label while selecting', () => {
+    mockIsSelecting.value = true;
+
+    const wrapper = shallowMount(Console, { global });
+
+    expect(hint(wrapper).exists()).toBe(true);
+    expect(screenshotButton(wrapper).attributes('aria-label')).toBe('ai.console.actions.screenshot.cancel');
   });
 });
