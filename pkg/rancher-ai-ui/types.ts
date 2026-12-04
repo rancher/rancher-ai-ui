@@ -92,6 +92,7 @@ export const enum Role {
 export const enum ContextTag {
   CLUSTER   = 'cluster',
   NAMESPACE = 'namespace',
+  SCREENSHOT = 'screenshot',
 }
 
 export const enum HookContextTag {
@@ -517,6 +518,38 @@ export interface Context {
   hookId?: string;
   description?: string;
   icon?: string;
+}
+
+export interface ScreenshotLink {
+  text: string;
+  href: string;
+}
+
+export interface ScreenshotTable {
+  headers: string[];
+  rows: string[][];
+}
+
+/**
+ * Metadata describing a UI area selected by the user (a "screenshot").
+ */
+export interface ScreenshotMetadata {
+  page: {
+    path: string;
+    title: string;
+  };
+  area: {
+    element: string;
+    role?: string;
+    label?: string;
+    testId?: string;
+    heading?: string;
+  };
+  headings?: string[];
+  text?: string;
+  links?: ScreenshotLink[];
+  tables?: ScreenshotTable[];
+  truncated?: boolean;
 }
 
 export interface Agent {
