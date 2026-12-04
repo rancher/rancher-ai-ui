@@ -9,6 +9,7 @@ import { useStore } from 'vuex';
 import { useI18n } from '@shell/composables/useI18n';
 import { isMac } from '@shell/utils/platform';
 import RcButton from '@components/RcButton/RcButton.vue';
+import Banner from '@components/Banner/Banner.vue';
 import {
   Agent, ChatUsage, FormattedMessage, LLMConfig, Message, Role
 } from '../../types';
@@ -17,6 +18,7 @@ import LlmModelLabel from '../console/LlmModelLabel.vue';
 import TokenUsage from '../console/TokenUsage.vue';
 import VerifyResultsDisclaimer from '../console/VerifyResultsDisclaimer.vue';
 import { useInputComposable } from '../../composables/useInputComposable';
+import { useScreenshotComposable } from '../../composables/useScreenshotComposable';
 import { extractMessageText } from '../../utils/label';
 import { getIconWithFallback } from '../../utils/icon';
 import Chat from '../../handlers/chat';
@@ -79,6 +81,8 @@ const emit = defineEmits([
 const {
   inputText, updateInput, cleanInput, cleanInputAndTags, setConsoleRef
 } = useInputComposable();
+
+const { isSelecting, toggleSelection, stopSelection } = useScreenshotComposable();
 
 const promptTextarea = ref<HTMLTextAreaElement | null>(null);
 const isFocused = ref(false);
@@ -252,6 +256,10 @@ watch(
       clearCompleteTextHistory();
     }
 
+    if (newDisabled) {
+      stopSelection();
+    }
+
     if (!newDisabled && (oldDisabled || oldChatId !== newChatId)) {
       nextTick(() => {
         const active = document.activeElement;
@@ -282,6 +290,16 @@ onMounted(() => {
     class="chat-console"
     data-testid="rancher-ai-ui-chat-console"
   >
+    <Banner
+      v-if="isSelecting"
+      class="screenshot-hint"
+      color="info"
+      role="status"
+      data-testid="rancher-ai-ui-chat-console-screenshot-hint"
+      :closable="true"
+      :label="t('ai.screenshot.hint')"
+      @close="stopSelection"
+    />
     <div
       class="chat-input-body"
       :class="{
@@ -326,6 +344,19 @@ onMounted(() => {
           class="chat-input-actions"
           :class="{ 'disabled-panel': props.disabled }"
         >
+          <RcButton
+            v-clean-tooltip="isSelecting ? t('ai.console.actions.screenshot.cancel') : t('ai.console.actions.screenshot.start')"
+            variant="ghost"
+            class="screenshot-button"
+            :class="{ active: isSelecting }"
+            data-testid="rancher-ai-ui-chat-console-screenshot"
+            :aria-label="isSelecting ? t('ai.console.actions.screenshot.cancel') : t('ai.console.actions.screenshot.start')"
+            :aria-pressed="isSelecting"
+            :disabled="props.disabled"
+            @click="toggleSelection"
+          >
+            <i class="icon icon-search" />
+          </RcButton>
           <RcButton
             v-if="!!props.pendingResponse"
             class="stop-button"
@@ -472,12 +503,33 @@ onMounted(() => {
   min-height: 36px;
 }
 
+.screenshot-hint {
+  margin: 0;
+}
+
 .chat-input-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
   .rc-button {
     height: 32px;
     width: 32px;
     min-width: 32px;
     min-height: 32px;
+  }
+
+  .rc-button.screenshot-button {
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    border-radius: 4px;
+
+    &.active {
+      background-color: var(--accent-btn);
+    }
   }
 
   .send-button {

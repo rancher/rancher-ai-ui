@@ -174,6 +174,10 @@ const mutations = {
     });
   },
 
+  remove(state: State, tag: string) {
+    state.context = state.context.filter((c) => c.tag !== tag);
+  },
+
   reset(state: State) {
     state.context = [];
   }

@@ -187,6 +187,9 @@ ai:
     actions:
       stop: Stop message
       send: Send message
+      screenshot:
+        start: Select an area of the page to share with Liz
+        cancel: Cancel area selection
     tokenUsage:
       title: Overall Usage
       label: 'Tokens used:'
@@ -216,6 +219,10 @@ ai:
     resources:
       cluster: Cluster
       namespace: Namespace
+      screenshot: Selected area of the Rancher UI
+  screenshot:
+    label: Screenshot
+    hint: 'Click an area of the page to share it with Liz. Use the Up/Down arrow keys to widen or narrow the selection, Enter to confirm and Escape to cancel.'
   notifications:
     message:
       title: Rancher AI Assistant
