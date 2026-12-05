@@ -120,6 +120,19 @@ describe('Console.vue - screenshot', () => {
     expect(hint(wrapper).exists()).toBe(false);
   });
 
+  it('should render the search icon in the screenshot button', () => {
+    const wrapper = shallowMount(Console, {
+      global: {
+        ...global,
+        renderStubDefaultSlot: true
+      }
+    });
+    const button = screenshotButton(wrapper);
+
+    expect(button.find('i.icon-search').exists()).toBe(true);
+    expect(button.find('i.icon-snapshot').exists()).toBe(false);
+  });
+
   it('should focus the prompt textarea after an area is selected', () => {
     const wrapper = shallowMount(Console, {
       global,

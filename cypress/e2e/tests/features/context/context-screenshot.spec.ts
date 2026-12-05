@@ -40,6 +40,11 @@ describe('Feature: UI screenshot context', () => {
       .and('have.attr', 'aria-pressed', 'false');
   });
 
+  it('Test 1b: Screenshot entry point uses the search icon', () => {
+    chatConsole.screenshotButton().find('i.icon').should('have.class', 'icon-search');
+    chatConsole.screenshotButton().find('.icon-snapshot').should('not.exist');
+  });
+
   it('Test 2: Selection mode highlights an area of the Rancher UI and excludes the chat panel', () => {
     chatConsole.screenshotButton().click();
 
