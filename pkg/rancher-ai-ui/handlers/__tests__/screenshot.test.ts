@@ -54,6 +54,26 @@ describe('AreaSelector', () => {
     expect(onSelect).toHaveBeenCalledWith(el('card'));
   });
 
+  it('should confirm the selection with Enter when the focus is in an excluded area', () => {
+    const chatListener = jest.fn();
+
+    el('chat-btn').addEventListener('keydown', chatListener);
+    el('chat-btn').focus();
+    el('name').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+
+    const enter = new KeyboardEvent('keydown', {
+      key:        'Enter',
+      bubbles:    true,
+      cancelable: true
+    });
+
+    el('chat-btn').dispatchEvent(enter);
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(chatListener).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledWith(el('name'));
+  });
+
   it('should ignore elements in excluded areas', () => {
     el('chat-btn').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
 

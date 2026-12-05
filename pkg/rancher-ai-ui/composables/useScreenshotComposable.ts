@@ -16,7 +16,7 @@ let selector: AreaSelector | null = null;
  * Composable for selecting an area of the Rancher UI (a "screenshot")
  * and adding its metadata to the chat context.
  */
-export function useScreenshotComposable() {
+export function useScreenshotComposable(options: { onSelect?: () => void } = {}) {
   const store = useStore();
 
   function addScreenshot(el: Element) {
@@ -48,6 +48,7 @@ export function useScreenshotComposable() {
       onSelect: (el: Element) => {
         addScreenshot(el);
         stopSelection();
+        options.onSelect?.();
       },
       onCancel: stopSelection,
     });

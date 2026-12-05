@@ -29,13 +29,18 @@ jest.mock('@components/Banner/Banner.vue', () => ({
 }));
 const mockIsSelecting = ref(false);
 const mockToggleSelection = jest.fn();
+let mockScreenshotOptions: { onSelect?: () => void } = {};
 
 jest.mock('../../../composables/useScreenshotComposable', () => ({
-  useScreenshotComposable: () => ({
-    isSelecting:     mockIsSelecting,
-    toggleSelection: mockToggleSelection,
-    stopSelection:   jest.fn(),
-  })
+  useScreenshotComposable: (options: { onSelect?: () => void } = {}) => {
+    mockScreenshotOptions = options;
+
+    return {
+      isSelecting:     mockIsSelecting,
+      toggleSelection: mockToggleSelection,
+      stopSelection:   jest.fn(),
+    };
+  }
 }));
 jest.mock('../../agent/SelectAgent.vue', () => ({
   default:    {
@@ -113,6 +118,19 @@ describe('Console.vue - screenshot', () => {
 
     expect(mockToggleSelection).toHaveBeenCalledTimes(1);
     expect(hint(wrapper).exists()).toBe(false);
+  });
+
+  it('should focus the prompt textarea after an area is selected', () => {
+    const wrapper = shallowMount(Console, {
+      global,
+      attachTo: document.body
+    });
+
+    mockScreenshotOptions.onSelect?.();
+
+    expect(document.activeElement).toBe(wrapper.find('[data-testid="rancher-ai-ui-chat-input-textarea"]').element);
+
+    wrapper.unmount();
   });
 
   it('should show the selection hint and cancel label while selecting', () => {

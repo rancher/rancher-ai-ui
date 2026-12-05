@@ -82,7 +82,7 @@ const {
   inputText, updateInput, cleanInput, cleanInputAndTags, setConsoleRef
 } = useInputComposable();
 
-const { isSelecting, toggleSelection, stopSelection } = useScreenshotComposable();
+const { isSelecting, toggleSelection, stopSelection } = useScreenshotComposable({ onSelect: () => focusInput() });
 
 const promptTextarea = ref<HTMLTextAreaElement | null>(null);
 const isFocused = ref(false);
