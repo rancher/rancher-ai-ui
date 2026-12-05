@@ -184,8 +184,8 @@ export class AreaSelector {
       this.options.onCancel();
       break;
     case 'Enter':
-      // Do not hijack Enter while typing in an excluded area (e.g. the chat input)
-      if (this.current && !this.isExcluded(document.activeElement)) {
+      // Captured at document level, so Enter confirms the selection even when the focus is in the chat
+      if (this.current) {
         event.preventDefault();
         event.stopPropagation();
         this.options.onSelect(this.current);
