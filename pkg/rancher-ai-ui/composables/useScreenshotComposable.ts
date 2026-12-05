@@ -1,5 +1,6 @@
 import { ref, onBeforeUnmount } from 'vue';
 import { useStore } from 'vuex';
+import { escapeHtml } from '@shell/utils/string';
 import { PRODUCT_NAME } from '../product';
 import { ContextTag } from '../types';
 import { AreaSelector } from '../handlers/screenshot';
@@ -20,10 +21,12 @@ export function useScreenshotComposable() {
 
   function addScreenshot(el: Element) {
     const t = store.getters['i18n/t'];
+    const metadata = extractScreenshotMetadata(el);
+    // The tooltip shows exactly the data sent to the AI agent
     const context = buildScreenshotContext(
-      extractScreenshotMetadata(el),
+      metadata,
       t('ai.screenshot.label'),
-      t('ai.context.resources.screenshot')
+      escapeHtml(JSON.stringify(metadata, null, 2)).replace(/\n/g, '<br>')
     );
 
     // Only one screenshot at a time: a new selection replaces the previous one
