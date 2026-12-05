@@ -355,7 +355,7 @@ onMounted(() => {
             :disabled="props.disabled"
             @click="toggleSelection"
           >
-            <i class="icon icon-snapshot" />
+            <i class="icon icon-search" />
           </RcButton>
           <RcButton
             v-if="!!props.pendingResponse"
