@@ -554,6 +554,13 @@ ai:
       close: Close
       cancel: Cancel
       apply: Apply to Cluster
+    widgets-dashboard:
+      title: Dashboard
+      cluster: 'Cluster: {cluster}'
+      close: Close
+      empty: There is nothing to show.
+      unknownWidget: 'The "{kind}" widget is not available. Make sure the Configurable Views extension is up to date.'
+      missingExtension: The widgets are drawn by the Configurable Views extension. Install it from Extensions to see this dashboard.
 
   tools:
     label: Tools
@@ -585,6 +592,19 @@ ai:
           cluster, select,
             null { {label} }
             other { {label} in {cluster} cluster }
+        }
+    show-widgets:
+      name: |-
+        {
+          title, select,
+            null { Show Widget }
+            other { {title} }
+        }
+      tooltip: |-
+        {
+          cluster, select,
+            null { {count, plural, =1 {Open # widget in a dashboard} other {Open # widgets in a dashboard}} }
+            other { {count, plural, =1 {Open # widget of the {cluster} cluster in a dashboard} other {Open # widgets of the {cluster} cluster in a dashboard}} }
         }
     open-console-logs:
       name: View Console Logs
@@ -796,6 +816,7 @@ aiConfig:
               show-yaml: Show YAML
               show-yaml-diff: Show YAML Diff
               explore: Explore
+              show-widgets: Show Widgets
               open-console-logs: Console Logs
               download-logs: Download Logs
               select-option: Select Option
@@ -820,6 +841,9 @@ aiConfig:
             explore:
               detail: 'Navigate directly to different sections and pages within the Rancher dashboard. This tool provides quick access to various Rancher UI pages such as clusters, deployments, pods, nodes, settings, and more.'
               usage: 'Click the link to jump to the specified Rancher dashboard page. You can navigate to cluster-specific pages like deployments or pods, or to global pages like clusters or settings.'
+            show-widgets:
+              detail: 'Open a dashboard of live Rancher widgets - resource tables, status cards and more - built by the AI assistant for its answer and never saved. The widgets are provided by the Configurable Views extension.'
+              usage: 'Click the button to open the dashboard. The widgets load the current data of the cluster and can be sorted and filtered as on any Rancher page. Requires the Configurable Views extension.'
             open-console-logs:
               detail: 'Access and view the real-time logs from a specific container running in a pod. This tool opens the Rancher console logs viewer, allowing you to inspect container output for debugging and troubleshooting.'
               usage: 'Click the button to open the console logs view for the specified pod and container. The logs viewer will display real-time output from the container. You can use this to troubleshoot application issues and monitor container behavior.'
