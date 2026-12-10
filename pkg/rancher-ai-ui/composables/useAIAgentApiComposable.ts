@@ -9,7 +9,6 @@ import {
   ToolsConfig,
   ChatUsage,
 } from '../types';
-import { Settings } from '../pages/settings/types';
 import { buildMessageFromHistoryMessage } from '../utils/format';
 
 interface LLMOptions {
@@ -278,30 +277,6 @@ export function useAIAgentApiComposable(agents?: ComputedRef<Agent[]>) {
     }
   }
 
-  async function saveSettings(settingsPayload: Record<Settings, string>): Promise<Record<Settings, string>> {
-    try {
-      const data = await fetch(`${ apiPath }/settings`, {
-        method:  'PUT',
-        body:    JSON.stringify(settingsPayload),
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      if (!data.ok) {
-        const errorMessage = await data.text();
-
-        const parsedError = JSON.parse(errorMessage);
-
-        throw new Error(parsedError.detail);
-      }
-
-      return await data.json() as Record<Settings, string>;
-    } catch (err) {
-      error('Failed to save settings:', err);
-
-      throw err;
-    }
-  }
-
   async function fetchUIToolsCalls(payload: UIToolsCallsPayload): Promise<ToolCall[]> {
     try {
       const data = await fetch(`${ apiPath }/complete/ui-tools`, {
@@ -437,7 +412,6 @@ export function useAIAgentApiComposable(agents?: ComputedRef<Agent[]>) {
     fetchMcpAuthenticationScopes,
     fetchLLMModels,
     fetchSettings,
-    saveSettings,
     fetchUIToolsCalls,
     fetchChats,
     fetchMessages,
