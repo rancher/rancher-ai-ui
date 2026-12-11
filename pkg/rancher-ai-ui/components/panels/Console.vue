@@ -17,6 +17,7 @@ import LlmModelLabel from '../console/LlmModelLabel.vue';
 import TokenUsage from '../console/TokenUsage.vue';
 import VerifyResultsDisclaimer from '../console/VerifyResultsDisclaimer.vue';
 import { useInputComposable } from '../../composables/useInputComposable';
+import { useSpeechRecognitionComposable, toSpeechLang } from '../../composables/useSpeechRecognitionComposable';
 import { extractMessageText } from '../../utils/label';
 import { getIconWithFallback } from '../../utils/icon';
 import Chat from '../../handlers/chat';
@@ -94,6 +95,38 @@ const text = computed(() => {
 
   return inputText.value;
 });
+
+const {
+  isSupported: isVoiceSupported,
+  isListening,
+  isPermissionDenied: isVoicePermissionDenied,
+  toggle: toggleSpeechRecognition,
+  abort: abortSpeechRecognition,
+} = useSpeechRecognitionComposable({
+  getText:      () => inputText.value || '',
+  onTranscript: (value: string) => updateInput(value),
+  getLang:      () => toSpeechLang(store?.getters?.['i18n/current']?.()),
+});
+
+const voiceLabel = computed(() => (isListening.value ? t('ai.console.actions.voice.stop') : t('ai.console.actions.voice.start')));
+
+const voiceTooltip = computed(() => ({
+  content: isVoicePermissionDenied.value ? t('ai.console.actions.voice.permissionDenied') : voiceLabel.value,
+  delay:   { show: 300 },
+}));
+
+function toggleVoiceInput(event: Event) {
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (props.disabled) {
+    return;
+  }
+
+  clearCompleteTextHistory();
+  toggleSpeechRecognition();
+  focusInput();
+}
 
 function onInputMessage(event: Event) {
   clearCompleteTextHistory();
@@ -199,6 +232,8 @@ function sendContent(event: Event) {
 
   const content = cleanInput(text.value);
 
+  // Discard pending speech results so they are not written into the cleared input
+  abortSpeechRecognition();
   clearCompleteTextHistory();
   updateInput('');
   autoResizePrompt();
@@ -250,6 +285,10 @@ watch(
     // When changing chat, it needs to clear the completeText and reset the historyIndex to avoid showing wrong completeText
     if (oldChatId !== newChatId) {
       clearCompleteTextHistory();
+    }
+
+    if ((newDisabled && !oldDisabled) || oldChatId !== newChatId) {
+      abortSpeechRecognition();
     }
 
     if (!newDisabled && (oldDisabled || oldChatId !== newChatId)) {
@@ -326,6 +365,36 @@ onMounted(() => {
           class="chat-input-actions"
           :class="{ 'disabled-panel': props.disabled }"
         >
+          <RcButton
+            v-if="isVoiceSupported"
+            v-clean-tooltip="voiceTooltip"
+            class="voice-button"
+            :class="{ listening: isListening, error: isVoicePermissionDenied }"
+            data-testid="rancher-ai-ui-chat-console-voice-input"
+            :aria-label="voiceLabel"
+            :aria-pressed="isListening ? 'true' : 'false'"
+            :disabled="props.disabled"
+            @click="toggleVoiceInput"
+          >
+            <svg
+              class="voice-icon"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
+            </svg>
+          </RcButton>
+          <span
+            v-if="isVoicePermissionDenied"
+            class="sr-only"
+            role="alert"
+            data-testid="rancher-ai-ui-chat-console-voice-input-error"
+          >
+            {{ t('ai.console.actions.voice.permissionDenied') }}
+          </span>
           <RcButton
             v-if="!!props.pendingResponse"
             class="stop-button"
@@ -473,6 +542,10 @@ onMounted(() => {
 }
 
 .chat-input-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
   .rc-button {
     height: 32px;
     width: 32px;
@@ -498,6 +571,34 @@ onMounted(() => {
     &:hover:not(:disabled) {
       background-color: #c6dcff;
       color: var(--primary);
+    }
+  }
+
+  .rc-button.voice-button {
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: transparent;
+    color: var(--primary);
+    border-radius: 4px;
+    border: none;
+
+    .voice-icon {
+      fill: currentColor;
+    }
+
+    &.listening {
+      background-color: var(--primary);
+      color: var(--primary-text);
+    }
+
+    &.error {
+      color: var(--error);
+    }
+
+    &:hover:not(:disabled):not(.listening) {
+      background-color: var(--accent-btn);
     }
   }
 

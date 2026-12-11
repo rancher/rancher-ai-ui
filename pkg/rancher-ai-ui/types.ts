@@ -573,3 +573,64 @@ export const enum InstallStepStatus {
   Done = 'done',
   Error = 'error',
 }
+
+/**
+ * Error codes raised by the Web Speech API (SpeechRecognitionErrorEvent.error) plus internal ones.
+ */
+export const enum SpeechRecognitionErrorCode {
+  Aborted = 'aborted',
+  NotAllowed = 'not-allowed',
+  ServiceNotAllowed = 'service-not-allowed',
+  NoSpeech = 'no-speech',
+  Network = 'network',
+  StartFailed = 'start-failed',
+}
+
+/**
+ * Minimal typings for the Web Speech API (not part of the TypeScript DOM lib).
+ */
+export interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+export interface SpeechRecognitionResultLike {
+  readonly isFinal: boolean;
+  readonly length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+export interface SpeechRecognitionEventLike {
+  readonly resultIndex: number;
+  readonly results: {
+    readonly length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+export interface SpeechRecognitionErrorEventLike {
+  readonly error: string;
+}
+
+export interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+export type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+export interface SpeechRecognitionOptions {
+  /** Returns the current text, the transcript is appended to it */
+  getText: () => string;
+  /** Called with the full text (existing text + transcript) whenever the transcript changes */
+  onTranscript: (text: string) => void;
+  /** Returns the recognition language */
+  getLang?: () => string;
+}
