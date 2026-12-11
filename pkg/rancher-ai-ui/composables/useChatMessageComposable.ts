@@ -14,6 +14,7 @@ import {
   ChatUsage,
   ConfirmationResponse,
   ConfirmationStatus,
+  ContextTag,
   McpAuthenticationRequest,
   McpAuthenticationResponse,
   McpTokenRefreshResponse,
@@ -210,6 +211,11 @@ export function useChatMessageComposable(
       tools:   toolsSelector.value,
       labels
     }));
+
+    // Screenshots are attached to a single message only
+    if (selectedContext.value?.some((c) => c.tag === ContextTag.SCREENSHOT)) {
+      store.commit(`${ PRODUCT_NAME }/context/remove`, ContextTag.SCREENSHOT);
+    }
 
     const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };
 
