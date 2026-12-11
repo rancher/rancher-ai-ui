@@ -597,6 +597,10 @@ aiConfig:
       missingPermissions: 'You do not have permission to view or edit the AI Assistant settings. Please contact your administrator or refer to our <docsUrl>documentation</docsUrl>.'
     save:
       apiError: 'Failed to save settings. {error}'
+      notFound: 'The {kind} {name} was not found in namespace {namespace}.'
+      validation:
+        invalidProvider: 'ACTIVE_LLM must be one of: {providers}. Got: {provider}'
+        missingFields: "{fields} {count, plural, =1 {is} other {are}} required when ACTIVE_LLM is '{provider}'"
     fetchModels:
       error: 'Failed to refresh models list.'
     resetToDefaults: Reset Configuration
