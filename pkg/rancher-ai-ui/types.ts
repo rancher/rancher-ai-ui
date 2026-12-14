@@ -92,7 +92,7 @@ export const enum Role {
 export const enum ContextTag {
   CLUSTER   = 'cluster',
   NAMESPACE = 'namespace',
-  SCREENSHOT = 'screenshot',
+  SNAPSHOT = 'snapshot',
 }
 
 export const enum HookContextTag {
@@ -520,20 +520,30 @@ export interface Context {
   icon?: string;
 }
 
-export interface ScreenshotLink {
+/**
+ * An option of the "Add context" menu in the chat console.
+ */
+export interface AddContextOption {
+  id: string;
+  label: string;
+  icon: string;
+  disabled?: boolean;
+}
+
+export interface SnapshotLink {
   text: string;
   href: string;
 }
 
-export interface ScreenshotTable {
+export interface SnapshotTable {
   headers: string[];
   rows: string[][];
 }
 
 /**
- * Metadata describing a UI area selected by the user (a "screenshot").
+ * Metadata describing a UI area selected by the user (a "snapshot").
  */
-export interface ScreenshotMetadata {
+export interface SnapshotMetadata {
   page: {
     path: string;
     title: string;
@@ -547,8 +557,8 @@ export interface ScreenshotMetadata {
   };
   headings?: string[];
   text?: string;
-  links?: ScreenshotLink[];
-  tables?: ScreenshotTable[];
+  links?: SnapshotLink[];
+  tables?: SnapshotTable[];
   truncated?: boolean;
 }
 

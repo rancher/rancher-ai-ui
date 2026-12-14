@@ -6,7 +6,7 @@
  * Elements matching the `exclude` selectors (e.g. the chat panel) are ignored.
  */
 
-export const HIGHLIGHT_TEST_ID = 'rancher-ai-ui-screenshot-highlight';
+export const HIGHLIGHT_TEST_ID = 'rancher-ai-ui-snapshot-highlight';
 
 interface AreaSelectorOptions {
   exclude?: string[];

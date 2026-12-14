@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import Console from '../Console.vue';
 
@@ -28,18 +28,27 @@ jest.mock('@components/Banner/Banner.vue', () => ({
   }
 }));
 const mockIsSelecting = ref(false);
-const mockToggleSelection = jest.fn();
-let mockScreenshotOptions: { onSelect?: () => void } = {};
+const mockStartSelection = jest.fn();
+let mockSnapshotOptions: { onSelect?: () => void } = {};
 
-jest.mock('../../../composables/useScreenshotComposable', () => ({
-  useScreenshotComposable: (options: { onSelect?: () => void } = {}) => {
-    mockScreenshotOptions = options;
+jest.mock('../../../composables/useSnapshotComposable', () => ({
+  useSnapshotComposable: (options: { onSelect?: () => void } = {}) => {
+    mockSnapshotOptions = options;
 
     return {
       isSelecting:     mockIsSelecting,
-      toggleSelection: mockToggleSelection,
+      startSelection:  mockStartSelection,
       stopSelection:   jest.fn(),
     };
+  }
+}));
+jest.mock('../../console/AddContext.vue', () => ({
+  __esModule: true,
+  default:    {
+    name:     'AddContext',
+    props:    ['options', 'disabled', 'active'],
+    emits:    ['select'],
+    template: '<div />'
   }
 }));
 jest.mock('../../agent/SelectAgent.vue', () => ({
@@ -99,38 +108,49 @@ describe('Console.vue - token usage', () => {
   });
 });
 
-describe('Console.vue - screenshot', () => {
-  const screenshotButton = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-screenshot"]');
-  const hint = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-screenshot-hint"]');
+describe('Console.vue - add context', () => {
+  const addContext = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findComponent({ name: 'AddContext' });
+  const hint = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-snapshot-hint"]');
 
   beforeEach(() => {
     mockIsSelecting.value = false;
-    mockToggleSelection.mockClear();
+    mockStartSelection.mockClear();
   });
 
-  it('should render an accessible screenshot button that toggles the area selection', async() => {
+  it('should render the add context control on the left-hand side of the prompt with the snapshot option', () => {
     const wrapper = shallowMount(Console, { global });
-    const button = screenshotButton(wrapper);
+    const lhs = wrapper.find('[data-testid="rancher-ai-ui-chat-console-lhs"]');
 
-    expect(button.attributes('aria-label')).toBe('ai.console.actions.screenshot.start');
-
-    await button.trigger('click');
-
-    expect(mockToggleSelection).toHaveBeenCalledTimes(1);
-    expect(hint(wrapper).exists()).toBe(false);
+    expect(lhs.exists()).toBe(true);
+    expect(lhs.element).toBe(wrapper.find('.chat-input-options').element.firstElementChild);
+    expect(addContext(wrapper).props('options')).toStrictEqual([
+      {
+        id:    'snapshot',
+        label: 'ai.console.addContext.snapshot',
+        icon:  'icon-snapshot'
+      }
+    ]);
+    expect(addContext(wrapper).props('active')).toBe(false);
+    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-snapshot"]').exists()).toBe(false);
   });
 
-  it('should render the search icon in the screenshot button', () => {
+  it('should disable the add context control when the console is disabled', () => {
     const wrapper = shallowMount(Console, {
-      global: {
-        ...global,
-        renderStubDefaultSlot: true
-      }
+      props: { disabled: true },
+      global
     });
-    const button = screenshotButton(wrapper);
 
-    expect(button.find('i.icon-search').exists()).toBe(true);
-    expect(button.find('i.icon-snapshot').exists()).toBe(false);
+    expect(addContext(wrapper).props('disabled')).toBe(true);
+  });
+
+  it('should start the snapshot area selection when the snapshot option is selected', async() => {
+    const wrapper = shallowMount(Console, { global });
+
+    addContext(wrapper).vm.$emit('select', 'snapshot');
+    await nextTick();
+
+    expect(mockStartSelection).toHaveBeenCalledTimes(1);
+    expect(hint(wrapper).exists()).toBe(false);
   });
 
   it('should focus the prompt textarea after an area is selected', () => {
@@ -139,19 +159,19 @@ describe('Console.vue - screenshot', () => {
       attachTo: document.body
     });
 
-    mockScreenshotOptions.onSelect?.();
+    mockSnapshotOptions.onSelect?.();
 
     expect(document.activeElement).toBe(wrapper.find('[data-testid="rancher-ai-ui-chat-input-textarea"]').element);
 
     wrapper.unmount();
   });
 
-  it('should show the selection hint and cancel label while selecting', () => {
+  it('should show the selection hint and mark the add context control as active while selecting', () => {
     mockIsSelecting.value = true;
 
     const wrapper = shallowMount(Console, { global });
 
     expect(hint(wrapper).exists()).toBe(true);
-    expect(screenshotButton(wrapper).attributes('aria-label')).toBe('ai.console.actions.screenshot.cancel');
+    expect(addContext(wrapper).props('active')).toBe(true);
   });
 });

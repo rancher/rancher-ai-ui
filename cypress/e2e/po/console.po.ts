@@ -113,32 +113,56 @@ export class ConsolePo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-token-usage-partial"]');
   }
 
-  screenshotButton() {
-    return this.self().find('[data-testid="rancher-ai-ui-chat-console-screenshot"]');
+  lhs() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-lhs"]');
   }
 
-  screenshotHint() {
-    return this.self().find('[data-testid="rancher-ai-ui-chat-console-screenshot-hint"]');
+  addContextButton() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-add-context"]');
+  }
+
+  /**
+   * The "Add context" menu is rendered in a popover, outside the console.
+   */
+  addContextOption(id: string) {
+    return cy.get(`[data-testid="rancher-ai-ui-chat-console-add-context-${ id }"]`);
+  }
+
+  snapshotOption() {
+    return this.addContextOption('snapshot');
+  }
+
+  startSnapshot() {
+    this.addContextButton().click();
+    this.snapshotOption().click();
+    this.snapshotHighlight().should('exist');
+  }
+
+  closeSnapshotHint() {
+    return this.snapshotHint().find('[data-testid="banner-close"]').click();
+  }
+
+  snapshotHint() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-snapshot-hint"]');
   }
 
   /**
    * Highlight overlay rendered on the page while selecting a UI area (outside the chat panel).
    */
-  screenshotHighlight() {
-    return cy.get('[data-testid="rancher-ai-ui-screenshot-highlight"]');
+  snapshotHighlight() {
+    return cy.get('[data-testid="rancher-ai-ui-snapshot-highlight"]');
   }
 
   /**
    * Starts the area selection and selects the given element of the Rancher UI.
    * `trigger` dispatches the events on the element itself, so the whole element is selected.
    */
-  takeScreenshot(areaSelector: string) {
-    this.screenshotButton().click();
-    this.screenshotHighlight().should('exist');
+  takeSnapshot(areaSelector: string) {
+    this.startSnapshot();
     cy.get(areaSelector).first().trigger('mousemove', { force: true }).trigger('click', { force: true });
   }
 
-  cancelScreenshot() {
+  cancelSnapshot() {
     return cy.document().trigger('keydown', { key: 'Escape' });
   }
 }
