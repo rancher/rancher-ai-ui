@@ -1,7 +1,7 @@
 {
   "name": "rancher-ai-ui",
   "description": "AI Assistant extension",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "docsVersion": "1.1.0",
   "private": false,
   "rancher": {
