@@ -58,6 +58,27 @@ beforeEach(() => { cy.login(); });
 afterEach(() => cy.cleanChatHistory());
 ```
 
+### Config Values, Secrets and Shell Commands (Cypress 16)
+
+`Cypress.env()` and `cy.exec()` were removed in Cypress 16:
+
+```typescript
+import { ExecResult } from '@rancher/cypress/globals';
+
+// Non-sensitive values (`expose` in cypress.config.ts / @rancher/cypress base config): synchronous
+const proxyPath = Cypress.expose('chatServiceProxyPath');
+const username = Cypress.expose('username');
+
+// Secrets (`env` in the config, e.g. `password`): asynchronous
+cy.env(['password']).then(({ password }) => { /* ... */ });
+
+// Shell commands: the `execCommand` task from @rancher/cypress never fails, assert on the exit code
+cy.task<ExecResult>('execCommand', 'kubectl get pods -A', { timeout: 60000 })
+  .then((result) => expect(result.exitCode, result.stderr).to.eq(0));
+```
+
+Values passed on the command line: `--expose key=value` for non-sensitive values, read with `Cypress.expose()`; `--env key=value` values are only readable with `cy.env()`.
+
 **Important conventions:**
 - Place `cy.login()` in `beforeEach`, never repeat it inside individual `it()` blocks
 - Place `cy.cleanChatHistory()` in `afterEach` for cleanup
