@@ -16,7 +16,7 @@
     "**/simple-update-notifier/semver": "7.8.6",
     "**/diff2html/diff": "5.2.2",
     "**/express/qs": "6.17.2",
-    "@rancher/shell/ws": "8.23.2",
+    "**/@rancher/shell/ws": "8.23.2",
     "@rancher/cypress/ws": "8.23.2"
   },
   "scripts": {
