@@ -1,8 +1,8 @@
 import {
-  Context, ContextTag, ScreenshotLink, ScreenshotMetadata, ScreenshotTable
+  Context, ContextTag, SnapshotLink, SnapshotMetadata, SnapshotTable
 } from '../types';
 
-export const SCREENSHOT_LIMITS = {
+export const SNAPSHOT_LIMITS = {
   text:      2000,
   value:     200,
   headings:  10,
@@ -16,7 +16,7 @@ export const SCREENSHOT_LIMITS = {
 
 const IGNORED_TAGS = ['script', 'style', 'noscript', 'template', 'svg'];
 
-function normalize(value?: string | null, max = SCREENSHOT_LIMITS.value): string {
+function normalize(value?: string | null, max = SNAPSHOT_LIMITS.value): string {
   const out = (value || '').replace(/\s+/g, ' ').trim();
 
   return out.length > max ? `${ out.substring(0, max) }...` : out;
@@ -46,9 +46,9 @@ function areaHeading(el: Element): string | undefined {
   return heading ? normalize(heading.textContent) || undefined : undefined;
 }
 
-function extractLinks(el: Element): ScreenshotLink[] {
+function extractLinks(el: Element): SnapshotLink[] {
   const anchors = el.matches('a[href]') ? [el] : Array.from(el.querySelectorAll('a[href]'));
-  const links: ScreenshotLink[] = [];
+  const links: SnapshotLink[] = [];
 
   for (const a of anchors) {
     const text = normalize(a.textContent);
@@ -63,7 +63,7 @@ function extractLinks(el: Element): ScreenshotLink[] {
       href
     });
 
-    if (links.length >= SCREENSHOT_LIMITS.links) {
+    if (links.length >= SNAPSHOT_LIMITS.links) {
       break;
     }
   }
@@ -73,21 +73,21 @@ function extractLinks(el: Element): ScreenshotLink[] {
 
 function cellsText(row: Element, selector: string): string[] {
   return Array.from(row.querySelectorAll(selector))
-    .slice(0, SCREENSHOT_LIMITS.tableCols)
+    .slice(0, SNAPSHOT_LIMITS.tableCols)
     .map((c) => normalize(c.textContent));
 }
 
-function extractTables(el: Element): ScreenshotTable[] {
+function extractTables(el: Element): SnapshotTable[] {
   const tables = el.matches('table') ? [el] : Array.from(el.querySelectorAll('table'));
 
-  return tables.slice(0, SCREENSHOT_LIMITS.tables).map((table) => {
+  return tables.slice(0, SNAPSHOT_LIMITS.tables).map((table) => {
     const headerRow = table.querySelector('thead tr') || table.querySelector('tr');
     const headers = headerRow ? cellsText(headerRow, 'th') : [];
 
     const rows = Array.from(table.querySelectorAll('tbody tr'))
       .map((row) => cellsText(row, 'td'))
       .filter((cells) => cells.some((c) => !!c))
-      .slice(0, SCREENSHOT_LIMITS.tableRows);
+      .slice(0, SNAPSHOT_LIMITS.tableRows);
 
     return {
       headers,
@@ -96,15 +96,15 @@ function extractTables(el: Element): ScreenshotTable[] {
   }).filter((t) => t.headers.length || t.rows.length);
 }
 
-function size(metadata: ScreenshotMetadata): number {
+function size(metadata: SnapshotMetadata): number {
   return JSON.stringify(metadata).length;
 }
 
 /**
- * Shrinks the metadata until its serialized size fits SCREENSHOT_LIMITS.total.
+ * Shrinks the metadata until its serialized size fits SNAPSHOT_LIMITS.total.
  */
-export function boundScreenshotMetadata(metadata: ScreenshotMetadata, max = SCREENSHOT_LIMITS.total): ScreenshotMetadata {
-  const out: ScreenshotMetadata = JSON.parse(JSON.stringify(metadata));
+export function boundSnapshotMetadata(metadata: SnapshotMetadata, max = SNAPSHOT_LIMITS.total): SnapshotMetadata {
+  const out: SnapshotMetadata = JSON.parse(JSON.stringify(metadata));
 
   if (size(out) <= max) {
     return out;
@@ -149,17 +149,17 @@ export function boundScreenshotMetadata(metadata: ScreenshotMetadata, max = SCRE
  *
  * Form field values are never collected to avoid leaking secrets.
  */
-export function extractScreenshotMetadata(el: Element, win: Window = window): ScreenshotMetadata {
+export function extractSnapshotMetadata(el: Element, win: Window = window): SnapshotMetadata {
   const headings = Array.from(el.querySelectorAll('h1,h2,h3,h4,h5,h6'))
     .map((h) => normalize(h.textContent))
     .filter((h) => !!h)
-    .slice(0, SCREENSHOT_LIMITS.headings);
+    .slice(0, SNAPSHOT_LIMITS.headings);
 
   const links = extractLinks(el);
   const tables = extractTables(el);
-  const text = normalize(elementText(el), SCREENSHOT_LIMITS.text);
+  const text = normalize(elementText(el), SNAPSHOT_LIMITS.text);
 
-  const metadata: ScreenshotMetadata = {
+  const metadata: SnapshotMetadata = {
     page: {
       path:  `${ win.location?.pathname || '' }${ win.location?.search || '' }`,
       title: normalize(win.document?.title),
@@ -177,15 +177,15 @@ export function extractScreenshotMetadata(el: Element, win: Window = window): Sc
     ...(tables.length ? { tables } : {}),
   };
 
-  return boundScreenshotMetadata(metadata);
+  return boundSnapshotMetadata(metadata);
 }
 
 /**
- * Builds the chat Context item for a screenshot.
+ * Builds the chat Context item for a snapshot.
  */
-export function buildScreenshotContext(metadata: ScreenshotMetadata, label: string, description: string): Context {
+export function buildSnapshotContext(metadata: SnapshotMetadata, label: string, description: string): Context {
   return {
-    tag:        ContextTag.SCREENSHOT,
+    tag:        ContextTag.SNAPSHOT,
     value:      metadata,
     valueLabel: label,
     description,

@@ -212,9 +212,9 @@ export function useChatMessageComposable(
       labels
     }));
 
-    // Screenshots are attached to a single message only
-    if (selectedContext.value?.some((c) => c.tag === ContextTag.SCREENSHOT)) {
-      store.commit(`${ PRODUCT_NAME }/context/remove`, ContextTag.SCREENSHOT);
+    // Snapshots are attached to a single message only
+    if (selectedContext.value?.some((c) => c.tag === ContextTag.SNAPSHOT)) {
+      store.commit(`${ PRODUCT_NAME }/context/remove`, ContextTag.SNAPSHOT);
     }
 
     const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };

@@ -1,7 +1,7 @@
 import {
   describe, it, expect, jest, beforeEach, afterEach
 } from '@jest/globals';
-import { AreaSelector, HIGHLIGHT_TEST_ID } from '../screenshot';
+import { AreaSelector, HIGHLIGHT_TEST_ID } from '../snapshot';
 
 describe('AreaSelector', () => {
   let onSelect: jest.Mock;
