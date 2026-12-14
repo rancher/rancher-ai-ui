@@ -11,8 +11,13 @@
   "resolutions": {
     "@types/node": "25.3.3",
     "@types/lodash": "4.17.5",
-    "dompurify": "3.4.17",
-    "cypress": "15.21.2"
+    "dompurify": "3.5.1",
+    "cypress": "15.21.2",
+    "**/simple-update-notifier/semver": "7.8.6",
+    "**/diff2html/diff": "5.2.2",
+    "**/express/qs": "6.17.2",
+    "@rancher/shell/ws": "8.23.2",
+    "@rancher/cypress/ws": "8.23.2"
   },
   "scripts": {
     "dev": "NODE_ENV=dev ./node_modules/.bin/vue-cli-service serve",
