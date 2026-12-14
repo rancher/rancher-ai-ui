@@ -11,8 +11,7 @@
   "resolutions": {
     "@types/node": "25.3.3",
     "@types/lodash": "4.17.5",
-    "dompurify": "3.4.17",
-    "cypress": "15.21.2"
+    "dompurify": "3.4.17"
   },
   "scripts": {
     "dev": "NODE_ENV=dev ./node_modules/.bin/vue-cli-service serve",
@@ -35,7 +34,7 @@
     "@babel/core": "^7.28.5",
     "@babel/preset-env": "^7.28.5",
     "@babel/preset-typescript": "^7.28.5",
-    "@rancher/cypress": "1.0.12",
+    "@rancher/cypress": "2.0.0",
     "@types/jest": "^30.0.0",
     "@types/lodash": "4.17.25",
     "@types/markdown-it": "^14.2.0",

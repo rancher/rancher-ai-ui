@@ -142,7 +142,7 @@ Cypress.Commands.add('enqueueLLMResponse', (args: LlmResponseArgs) => {
   return cy.getCookie('R_SESS').then((token) => {
     cy.request({
       method:  'POST',
-      url:     rancherApiUrl(`${ Cypress.env('llmMockServiceProxyPath') }/v1/control/push`),
+      url:     rancherApiUrl(`${ Cypress.expose('llmMockServiceProxyPath') }/v1/control/push`),
       headers: {
         'Content-Type': 'application/json',
         'Cookie':       `R_SESS=${ token?.value }`,
@@ -169,7 +169,7 @@ Cypress.Commands.add('clearLLMResponses', () => {
   return cy.getCookie('R_SESS').then((token) => {
     cy.request({
       method:  'POST',
-      url:     rancherApiUrl(`${ Cypress.env('llmMockServiceProxyPath') }/v1/control/clear`),
+      url:     rancherApiUrl(`${ Cypress.expose('llmMockServiceProxyPath') }/v1/control/clear`),
       headers: {
         'Content-Type': 'application/json',
         'Cookie':       `R_SESS=${ token?.value }`,

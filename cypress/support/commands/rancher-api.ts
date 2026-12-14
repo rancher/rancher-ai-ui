@@ -6,10 +6,10 @@ import { rancherApiUrl } from '../utils/rancher-url';
  * tolerating Rancher version differences in the login request.
  */
 Cypress.Commands.add('login', () => {
-  const username = Cypress.env('username');
-  const password = Cypress.env('password');
+  const username = Cypress.expose('username');
 
-  cy.session(['compat', username, password], () => {
+  // The password is a secret: Cypress 16 only yields it asynchronously
+  cy.env(['password']).then(({ password }) => cy.session(['compat', username, password], () => {
     const loginPage = new LoginPagePo();
 
     LoginPagePo.goTo();
@@ -22,7 +22,7 @@ Cypress.Commands.add('login', () => {
     // Success is detected by navigating away from /auth/login, not by asserting on the login
     // request, whose shape varies across the versions under test.
     cy.location('pathname', { timeout: 120000 }).should('not.contain', '/auth/login');
-  });
+  }));
 
   // The api-request commands rely on a CSRF token that cy.login() normally caches; set it here
   // since this path bypasses cy.login().
