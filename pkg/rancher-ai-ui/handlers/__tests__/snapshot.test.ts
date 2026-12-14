@@ -54,6 +54,25 @@ describe('AreaSelector', () => {
     expect(onSelect).toHaveBeenCalledWith(el('card'));
   });
 
+  it('should narrow a widened selection back with ArrowDown', () => {
+    const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k }));
+
+    el('name').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    key('ArrowUp');
+    key('ArrowUp');
+    key('ArrowDown');
+    key('Enter');
+
+    expect(onSelect).toHaveBeenLastCalledWith(el('card'));
+
+    // ArrowDown stops at the originally hovered element
+    key('ArrowDown');
+    key('ArrowDown');
+    key('Enter');
+
+    expect(onSelect).toHaveBeenLastCalledWith(el('name'));
+  });
+
   it('should confirm the selection with Enter when the focus is in an excluded area', () => {
     const chatListener = jest.fn();
 

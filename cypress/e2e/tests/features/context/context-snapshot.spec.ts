@@ -5,6 +5,7 @@ import { ConsolePo } from '@/cypress/e2e/po/console.po';
 
 const SNAPSHOT_LABEL = 'Snapshot';
 const SNAPSHOT_AREA = '[data-testid="sortable-table-list-container"]';
+const SNAPSHOT_NESTED_AREA = `${ SNAPSHOT_AREA } > table.sortable-table`;
 
 describe('Feature: UI snapshot context', () => {
   const chat = new ChatPo();
@@ -110,6 +111,48 @@ describe('Feature: UI snapshot context', () => {
 
     context.removeTag(SNAPSHOT_LABEL);
     context.tag(SNAPSHOT_LABEL).should('not.exist');
+  });
+
+  it('Test 5b: Keyboard controls widen (ArrowUp) and narrow (ArrowDown) the selection and Enter selects it', () => {
+    const expectHighlightToMatch = (selector: string) => {
+      cy.get(selector).first().then(($el) => {
+        const rect = $el[0].getBoundingClientRect();
+
+        chatConsole.snapshotHighlight().should(($h) => {
+          expect($h[0].style.display).to.equal('block');
+          expect(parseFloat($h[0].style.top)).to.be.closeTo(rect.top, 1);
+          expect(parseFloat($h[0].style.width)).to.be.closeTo(rect.width, 1);
+          expect(parseFloat($h[0].style.height)).to.be.closeTo(rect.height, 1);
+        });
+      });
+    };
+
+    chatConsole.startSnapshot();
+
+    // The nested table is smaller than its container, which also holds the table header actions
+    cy.get(SNAPSHOT_NESTED_AREA).first().then(($table) => {
+      cy.get(SNAPSHOT_AREA).first().then(($area) => {
+        expect($area[0].getBoundingClientRect().height).to.be.greaterThan($table[0].getBoundingClientRect().height);
+      });
+    });
+
+    cy.get(SNAPSHOT_NESTED_AREA).first().trigger('mousemove', { force: true });
+    expectHighlightToMatch(SNAPSHOT_NESTED_AREA);
+
+    chatConsole.pressSnapshotKey('ArrowUp');
+    expectHighlightToMatch(SNAPSHOT_AREA);
+
+    chatConsole.pressSnapshotKey('ArrowDown');
+    expectHighlightToMatch(SNAPSHOT_NESTED_AREA);
+
+    chatConsole.pressSnapshotKey('ArrowUp');
+    expectHighlightToMatch(SNAPSHOT_AREA);
+
+    chatConsole.pressSnapshotKey('Enter');
+
+    chatConsole.snapshotHighlight().should('not.exist');
+    chatConsole.snapshotHint().should('not.exist');
+    context.tag(SNAPSHOT_LABEL).should('be.visible');
   });
 
   it('Test 6: Sent message includes the snapshot metadata in the WS payload and shows the snapshot tag', () => {

@@ -162,7 +162,14 @@ export class ConsolePo extends ComponentPo {
     cy.get(areaSelector).first().trigger('mousemove', { force: true }).trigger('click', { force: true });
   }
 
+  /**
+   * Sends a key to the area selection (listened at document level), e.g. ArrowUp, ArrowDown, Enter.
+   */
+  pressSnapshotKey(key: string) {
+    return cy.document().trigger('keydown', { key });
+  }
+
   cancelSnapshot() {
-    return cy.document().trigger('keydown', { key: 'Escape' });
+    return this.pressSnapshotKey('Escape');
   }
 }
