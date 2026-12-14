@@ -519,6 +519,14 @@ onMounted(() => {
   gap: 8px;
   padding: 8px;
   min-height: 36px;
+
+  // Overrides the global and RcButton disabled background, including the child components buttons
+  :deep(.btn:disabled) {
+    &, &:hover, &:focus {
+      background-color: transparent;
+      border-color: transparent;
+    }
+  }
 }
 
 .chat-input-lhs {
@@ -555,7 +563,6 @@ onMounted(() => {
     border: none;
 
     &:disabled {
-      background-color: transparent;
       color: var(--primary);
     }
 
@@ -571,7 +578,6 @@ onMounted(() => {
     padding: var(--rc-button-padding, 0 9px);
 
     &:disabled {
-      background-color: transparent;
       color: var(--primary);
     }
 
