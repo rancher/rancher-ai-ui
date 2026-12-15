@@ -108,7 +108,12 @@ const {
   onclose,
 });
 
-const { context } = useContextComposable();
+const {
+  providedContext,
+  manualContext,
+  removeManualContext,
+  resetManualContext,
+} = useContextComposable();
 
 const {
   resize,
@@ -550,9 +555,12 @@ function clearNotifications() {
           ].includes(connectionPhase)"
         />
         <Context
-          :value="hasPermissions ? context : []"
+          :value="hasPermissions ? providedContext : []"
+          :manual="hasPermissions ? manualContext : []"
           :disabled="!isChatInitialized || disabled"
           @select="selectContext"
+          @remove:manual="removeManualContext"
+          @reset="resetManualContext"
         />
         <Console
           :active-chat-id="chatMetadata.chatId"

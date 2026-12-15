@@ -189,4 +189,30 @@ describe('Feature: UI snapshot context', () => {
     // The snapshot is attached to a single message only
     context.tag(SNAPSHOT_LABEL).should('not.exist');
   });
+
+  it('Test 7: Adding a snapshot does not restore removed context, and Reset restores only provided context', () => {
+    context.allTags().should('have.length.gte', 1);
+
+    context.allTags().first().then(($tag) => {
+      const testId = $tag.attr('data-testid') || '';
+      const removedTagLabel = testId.replace('rancher-ai-ui-context-tag-', '');
+
+      context.removeFirstTag();
+
+      context.tag(removedTagLabel).should('not.exist');
+      context.resetButton().should('be.visible');
+
+      chatConsole.takeSnapshot(SNAPSHOT_AREA);
+
+      context.tag(SNAPSHOT_LABEL).should('be.visible');
+      context.tag(removedTagLabel).should('not.exist');
+      context.resetButton().should('be.visible');
+
+      context.resetButton().click();
+
+      context.tag(SNAPSHOT_LABEL).should('not.exist');
+      context.tag(removedTagLabel).should('be.visible');
+      context.resetButton().should('not.exist');
+    });
+  });
 });
