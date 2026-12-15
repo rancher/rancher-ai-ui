@@ -14,7 +14,6 @@ import {
   ChatUsage,
   ConfirmationResponse,
   ConfirmationStatus,
-  ContextTag,
   McpAuthenticationRequest,
   McpAuthenticationResponse,
   McpTokenRefreshResponse,
@@ -52,6 +51,7 @@ import {
   formatPlanning
 } from '../utils/format';
 import { validateUrl } from '../utils/url';
+import { isSingleMessageContext } from '../utils/upload';
 import { downloadFile } from '@shell/utils/download';
 import { useContextComposable } from './useContextComposable';
 import { useAIAgentApiComposable } from './useAIAgentApiComposable';
@@ -216,10 +216,10 @@ export function useChatMessageComposable(
       labels
     }));
 
-    // Snapshots are attached to a single message only
-    if (selectedContext.value?.some((c) => c.tag === ContextTag.SNAPSHOT)) {
-      store.commit(`${ PRODUCT_NAME }/context/remove`, ContextTag.SNAPSHOT);
-    }
+    // Snapshots and uploaded content are attached to a single message only
+    (selectedContext.value || [])
+      .filter(isSingleMessageContext)
+      .forEach((c) => store.commit(`${ PRODUCT_NAME }/context/remove`, c.tag));
 
     const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };
 

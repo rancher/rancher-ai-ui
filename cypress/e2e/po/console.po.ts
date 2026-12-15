@@ -180,4 +180,94 @@ export class ConsolePo extends ComponentPo {
   cancelSnapshot() {
     return this.pressSnapshotKey('Escape');
   }
+
+  uploadFileOption() {
+    return this.addContextOption('file');
+  }
+
+  clipboardOption() {
+    return this.addContextOption('clipboard');
+  }
+
+  fileInput() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-add-context-file-input"]');
+  }
+
+  addContextError() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-add-context-error"]');
+  }
+
+  /**
+   * Selects the "Upload file" option. The native file picker is stubbed (aliased as `filePicker`): it cannot be driven by Cypress.
+   */
+  openFilePicker() {
+    this.fileInput().then(($input) => {
+      const click = $input[0].click as any;
+
+      // Uploading several files in one test reuses the same stub
+      if (typeof click?.resetHistory === 'function') {
+        click.resetHistory();
+      } else {
+        cy.stub($input[0], 'click').as('filePicker');
+      }
+    });
+    this.addContextButton().click();
+    this.uploadFileOption().click();
+    // The menu can't be opened again while it is still closing
+    this.uploadFileOption().should('not.exist');
+    cy.get('@filePicker').should('have.been.calledOnce');
+  }
+
+  /**
+   * Selects the "Upload file" option and picks the given file.
+   * The file is set on the hidden input, as the user would do with the native file picker.
+   */
+  uploadFile(fileName: string, contents: string | number[]) {
+    this.openFilePicker();
+    this.fileInput().selectFile({
+      contents: typeof contents === 'string' ? Cypress.Buffer.from(contents) : Cypress.Buffer.from(contents),
+      fileName,
+    }, { force: true });
+  }
+
+  /**
+   * Stubs the clipboard API of the app window, Cypress cannot grant the clipboard permission in every browser.
+   */
+  stubClipboard(text: string) {
+    cy.window().then((win) => {
+      Object.defineProperty(win.navigator, 'clipboard', {
+        value:        { readText: cy.stub().as('clipboardReadText').resolves(text) },
+        configurable: true,
+      });
+    });
+  }
+
+  /**
+   * Stubs a clipboard read that is denied by the browser (e.g. permission prompt refused).
+   */
+  stubClipboardDenied() {
+    cy.window().then((win) => {
+      Object.defineProperty(win.navigator, 'clipboard', {
+        value:        { readText: cy.stub().as('clipboardReadText').rejects(new win.DOMException('Read permission denied.', 'NotAllowedError')) },
+        configurable: true,
+      });
+    });
+  }
+
+  /**
+   * Removes the clipboard API from the app window, as in non-secure contexts.
+   */
+  removeClipboard() {
+    cy.window().then((win) => {
+      Object.defineProperty(win.navigator, 'clipboard', {
+        value:        undefined,
+        configurable: true,
+      });
+    });
+  }
+
+  pasteClipboard() {
+    this.addContextButton().click();
+    this.clipboardOption().click();
+  }
 }

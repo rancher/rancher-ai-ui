@@ -92,7 +92,9 @@ export const enum Role {
 export const enum ContextTag {
   CLUSTER   = 'cluster',
   NAMESPACE = 'namespace',
-  SNAPSHOT = 'snapshot',
+  SNAPSHOT  = 'snapshot',
+  FILE      = 'file',
+  CLIPBOARD = 'clipboard',
 }
 
 export const enum HookContextTag {
@@ -528,6 +530,16 @@ export interface AddContextOption {
   label: string;
   icon: string;
   disabled?: boolean;
+}
+
+/**
+ * Context value of a file uploaded from the "Add context" menu.
+ */
+export interface FileContextValue {
+  name: string;
+  type: string;
+  size: number;
+  content: string;
 }
 
 export interface SnapshotLink {

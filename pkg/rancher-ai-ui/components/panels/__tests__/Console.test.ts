@@ -46,12 +46,30 @@ jest.mock('../../../composables/useSnapshotComposable', () => ({
     };
   }
 }));
+const mockClipboardText = ref('');
+const mockUploadError = ref<string | null>(null);
+const mockRefreshClipboard = jest.fn();
+const mockAddFile = jest.fn();
+const mockAddClipboard = jest.fn();
+
+jest.mock('../../../composables/useUploadContextComposable', () => ({
+  useUploadContextComposable: () => ({
+    clipboardText:    mockClipboardText,
+    error:            mockUploadError,
+    clearError:       () => {
+      mockUploadError.value = null;
+    },
+    refreshClipboard: mockRefreshClipboard,
+    addFile:          mockAddFile,
+    addClipboard:     mockAddClipboard,
+  })
+}));
 jest.mock('../../console/AddContext.vue', () => ({
   __esModule: true,
   default:    {
     name:     'AddContext',
     props:    ['options', 'disabled', 'active'],
-    emits:    ['select'],
+    emits:    ['select', 'open'],
     template: '<div />'
   }
 }));
@@ -109,74 +127,6 @@ describe('Console.vue - token usage', () => {
 
     expect(tokenUsageRow(wrapper).classList).not.toContain('token-usage-placeholder');
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
-  });
-});
-
-describe('Console.vue - add context', () => {
-  const addContext = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findComponent({ name: 'AddContext' });
-  const hint = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-snapshot-hint"]');
-
-  beforeEach(() => {
-    mockIsSelecting.value = false;
-    mockStartSelection.mockClear();
-  });
-
-  it('should render the add context control on the left-hand side of the prompt with the snapshot option', () => {
-    const wrapper = shallowMount(Console, { global });
-    const lhs = wrapper.find('[data-testid="rancher-ai-ui-chat-console-lhs"]');
-
-    expect(lhs.exists()).toBe(true);
-    expect(lhs.element).toBe(wrapper.find('.chat-input-options').element.firstElementChild);
-    expect(addContext(wrapper).props('options')).toStrictEqual([
-      {
-        id:    'snapshot',
-        label: 'ai.console.addContext.snapshot',
-        icon:  'icon-snapshot'
-      }
-    ]);
-    expect(addContext(wrapper).props('active')).toBe(false);
-    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-snapshot"]').exists()).toBe(false);
-  });
-
-  it('should disable the add context control when the console is disabled', () => {
-    const wrapper = shallowMount(Console, {
-      props: { disabled: true },
-      global
-    });
-
-    expect(addContext(wrapper).props('disabled')).toBe(true);
-  });
-
-  it('should start the snapshot area selection when the snapshot option is selected', async() => {
-    const wrapper = shallowMount(Console, { global });
-
-    addContext(wrapper).vm.$emit('select', 'snapshot');
-    await nextTick();
-
-    expect(mockStartSelection).toHaveBeenCalledTimes(1);
-    expect(hint(wrapper).exists()).toBe(false);
-  });
-
-  it('should focus the prompt textarea after an area is selected', () => {
-    const wrapper = shallowMount(Console, {
-      global,
-      attachTo: document.body
-    });
-
-    mockSnapshotOptions.onSelect?.();
-
-    expect(document.activeElement).toBe(wrapper.find('[data-testid="rancher-ai-ui-chat-input-textarea"]').element);
-
-    wrapper.unmount();
-  });
-
-  it('should show the selection hint and mark the add context control as active while selecting', () => {
-    mockIsSelecting.value = true;
-
-    const wrapper = shallowMount(Console, { global });
-
-    expect(hint(wrapper).exists()).toBe(true);
-    expect(addContext(wrapper).props('active')).toBe(true);
   });
 });
 
@@ -413,5 +363,174 @@ describe('Console.vue - speech recognition', () => {
     wrapper.unmount();
 
     expect(recognition.abort).toHaveBeenCalled();
+  });
+});
+
+describe('Console.vue - add context', () => {
+  const addContext = (wrapper: ReturnType<typeof shallowMount>) => wrapper.findComponent({ name: 'AddContext' });
+  const hint = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-snapshot-hint"]');
+
+  const fileInput = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-add-context-file-input"]');
+  const uploadError = (wrapper: ReturnType<typeof shallowMount>) => wrapper.find('[data-testid="rancher-ai-ui-chat-console-add-context-error"]');
+  const optionIds = (wrapper: ReturnType<typeof shallowMount>) => (addContext(wrapper).props('options') as { id: string }[]).map((o) => o.id);
+
+  beforeEach(() => {
+    mockIsSelecting.value = false;
+    mockStartSelection.mockClear();
+    mockClipboardText.value = '';
+    mockUploadError.value = null;
+    mockRefreshClipboard.mockClear();
+    mockAddFile.mockReset();
+    mockAddClipboard.mockReset();
+  });
+
+  it('should hide the clipboard option when the clipboard is empty', () => {
+    const wrapper = shallowMount(Console, { global });
+
+    expect(optionIds(wrapper)).not.toContain('clipboard');
+  });
+
+  it('should show the clipboard option when the clipboard is not empty', async() => {
+    const wrapper = shallowMount(Console, { global });
+
+    mockClipboardText.value = 'kubectl get pods';
+    await nextTick();
+
+    expect(addContext(wrapper).props('options')).toContainEqual({
+      id:    'clipboard',
+      label: 'ai.console.addContext.clipboard',
+      icon:  'icon-copy'
+    });
+  });
+
+  it('should check the clipboard content when the add context menu is opened', () => {
+    const wrapper = shallowMount(Console, { global });
+
+    addContext(wrapper).vm.$emit('open');
+
+    expect(mockRefreshClipboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('should open the file picker when the upload file option is selected', () => {
+    const wrapper = shallowMount(Console, { global });
+    const click = jest.spyOn(fileInput(wrapper).element as HTMLInputElement, 'click').mockImplementation(() => {});
+
+    addContext(wrapper).vm.$emit('select', 'file');
+
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(mockStartSelection).not.toHaveBeenCalled();
+  });
+
+  it('should add the selected file as context', async() => {
+    const wrapper = shallowMount(Console, { global });
+    const file = new File(['apiVersion: v1'], 'pod.yaml', { type: 'text/yaml' });
+
+    Object.defineProperty(fileInput(wrapper).element, 'files', { value: [file] });
+    await fileInput(wrapper).trigger('change');
+
+    expect(mockAddFile).toHaveBeenCalledWith(file);
+  });
+
+  it('should not add any context when the file picker is cancelled', async() => {
+    const wrapper = shallowMount(Console, { global });
+
+    Object.defineProperty(fileInput(wrapper).element, 'files', { value: [] });
+    await fileInput(wrapper).trigger('change');
+
+    expect(mockAddFile).toHaveBeenCalledWith(undefined);
+  });
+
+  it('should add the clipboard content as context when the clipboard option is selected', () => {
+    mockClipboardText.value = 'kubectl get pods';
+
+    const wrapper = shallowMount(Console, { global });
+
+    addContext(wrapper).vm.$emit('select', 'clipboard');
+
+    expect(mockAddClipboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('should show an error when the content cannot be added as context', async() => {
+    const wrapper = shallowMount(Console, { global });
+
+    expect(uploadError(wrapper).exists()).toBe(false);
+
+    mockUploadError.value = 'tooLarge';
+    await nextTick();
+
+    expect(uploadError(wrapper).exists()).toBe(true);
+    expect(uploadError(wrapper).attributes('label')).toBe('ai.upload.errors.tooLarge');
+  });
+
+  it('should disable the file input when the console is disabled', () => {
+    const wrapper = shallowMount(Console, {
+      props: { disabled: true },
+      global
+    });
+
+    expect(fileInput(wrapper).attributes('disabled')).toBeDefined();
+  });
+
+  it('should render the add context control on the left-hand side of the prompt with the snapshot and upload file options', () => {
+    const wrapper = shallowMount(Console, { global });
+    const lhs = wrapper.find('[data-testid="rancher-ai-ui-chat-console-lhs"]');
+
+    expect(lhs.exists()).toBe(true);
+    expect(lhs.element).toBe(wrapper.find('.chat-input-options').element.firstElementChild);
+    expect(addContext(wrapper).props('options')).toStrictEqual([
+      {
+        id:    'snapshot',
+        label: 'ai.console.addContext.snapshot',
+        icon:  'icon-snapshot'
+      },
+      {
+        id:    'file',
+        label: 'ai.console.addContext.uploadFile',
+        icon:  'icon-upload'
+      }
+    ]);
+    expect(addContext(wrapper).props('active')).toBe(false);
+    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-snapshot"]').exists()).toBe(false);
+  });
+
+  it('should disable the add context control when the console is disabled', () => {
+    const wrapper = shallowMount(Console, {
+      props: { disabled: true },
+      global
+    });
+
+    expect(addContext(wrapper).props('disabled')).toBe(true);
+  });
+
+  it('should start the snapshot area selection when the snapshot option is selected', async() => {
+    const wrapper = shallowMount(Console, { global });
+
+    addContext(wrapper).vm.$emit('select', 'snapshot');
+    await nextTick();
+
+    expect(mockStartSelection).toHaveBeenCalledTimes(1);
+    expect(hint(wrapper).exists()).toBe(false);
+  });
+
+  it('should focus the prompt textarea after an area is selected', () => {
+    const wrapper = shallowMount(Console, {
+      global,
+      attachTo: document.body
+    });
+
+    mockSnapshotOptions.onSelect?.();
+
+    expect(document.activeElement).toBe(wrapper.find('[data-testid="rancher-ai-ui-chat-input-textarea"]').element);
+
+    wrapper.unmount();
+  });
+
+  it('should show the selection hint and mark the add context control as active while selecting', () => {
+    mockIsSelecting.value = true;
+
+    const wrapper = shallowMount(Console, { global });
+
+    expect(hint(wrapper).exists()).toBe(true);
+    expect(addContext(wrapper).props('active')).toBe(true);
   });
 });

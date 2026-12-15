@@ -2,11 +2,16 @@ import { mount } from '@vue/test-utils';
 import AddContext from '../AddContext.vue';
 
 jest.mock('@components/RcDropdown', () => ({
-  RcDropdown:        { template: '<div><slot /><slot name="dropdownCollection" /></div>' },
+  RcDropdown:        {
+    name:     'RcDropdown',
+    emits:    ['update:open'],
+    template: '<div><slot /><slot name="dropdownCollection" /></div>'
+  },
   RcDropdownTrigger: { template: '<button><slot /></button>' },
   RcDropdownItem:    {
+    props:    ['disabled'],
     emits:    ['click'],
-    template: '<div @click="$emit(\'click\')"><slot /></div>'
+    template: '<div :disabled="disabled || undefined" @click="$emit(\'click\')"><slot /></div>'
   },
 }));
 
@@ -65,5 +70,21 @@ describe('AddContext.vue', () => {
     const wrapper = factory({ active: true });
 
     expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-add-context"]').classes()).toContain('active');
+  });
+
+  it('should emit open when the menu is opened, so the options can be refreshed', async() => {
+    const wrapper = factory();
+    const dropdown = wrapper.findComponent({ name: 'RcDropdown' });
+
+    dropdown.vm.$emit('update:open', true);
+    dropdown.vm.$emit('update:open', false);
+
+    expect(wrapper.emitted('open')).toHaveLength(1);
+  });
+
+  it('should disable the options when the control is disabled', () => {
+    const wrapper = factory({ disabled: true });
+
+    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-add-context-other"]').attributes('disabled')).toBeDefined();
   });
 });
