@@ -161,6 +161,7 @@ function reset() {
         v-for="(item, index) in props.manual"
         :key="`manual-${ index }`"
         :item="item"
+        type="manual"
         @remove="emit('remove:manual', item)"
       />
     </div>
