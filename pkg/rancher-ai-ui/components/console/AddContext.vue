@@ -29,9 +29,17 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['select']);
+const emit = defineEmits(['select', 'open']);
 
 const isOpen = ref(false);
+
+function onOpen(open: boolean) {
+  isOpen.value = open;
+
+  if (open) {
+    emit('open');
+  }
+}
 </script>
 
 <template>
@@ -42,7 +50,7 @@ const isOpen = ref(false);
     <rc-dropdown
       placement="top-start"
       :aria-label="t('ai.console.addContext.label')"
-      @update:open="isOpen = $event"
+      @update:open="onOpen"
     >
       <rc-dropdown-trigger
         v-clean-tooltip="t('ai.console.addContext.label')"
@@ -61,7 +69,7 @@ const isOpen = ref(false);
           :key="opt.id"
           class="add-context-option"
           :data-testid="`rancher-ai-ui-chat-console-add-context-${ opt.id }`"
-          :disabled="opt.disabled"
+          :disabled="opt.disabled || props.disabled"
           @click="emit('select', opt.id)"
         >
           <i :class="['icon', opt.icon]" />

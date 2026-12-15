@@ -21,6 +21,7 @@ import VerifyResultsDisclaimer from '../console/VerifyResultsDisclaimer.vue';
 import { useInputComposable } from '../../composables/useInputComposable';
 import { useSnapshotComposable } from '../../composables/useSnapshotComposable';
 import { useSpeechRecognitionComposable, toSpeechLanguage } from '../../composables/useSpeechRecognitionComposable';
+import { useUploadContextComposable } from '../../composables/useUploadContextComposable';
 import { extractMessageText } from '../../utils/label';
 import { getIconWithFallback } from '../../utils/icon';
 import Chat from '../../handlers/chat';
@@ -90,7 +91,20 @@ const {
 
 const { isSelecting, startSelection, stopSelection } = useSnapshotComposable({ onSelect: () => focusInput() });
 
+const {
+  clipboardText,
+  error: uploadError,
+  clearError: clearUploadError,
+  refreshClipboard,
+  addFile,
+  addClipboard,
+} = useUploadContextComposable();
+
 const ADD_CONTEXT_SNAPSHOT = 'snapshot';
+const ADD_CONTEXT_FILE = 'file';
+const ADD_CONTEXT_CLIPBOARD = 'clipboard';
+
+const fileInput = ref<HTMLInputElement | null>(null);
 
 const addContextOptions = computed<AddContextOption[]>(() => [
   {
@@ -98,13 +112,59 @@ const addContextOptions = computed<AddContextOption[]>(() => [
     label: t('ai.console.addContext.snapshot'),
     icon:  'icon-snapshot',
   },
+  {
+    id:    ADD_CONTEXT_FILE,
+    label: t('ai.console.addContext.uploadFile'),
+    icon:  'icon-upload',
+  },
+  // Shown only when there is something to paste
+  ...(clipboardText.value ? [{
+    id:    ADD_CONTEXT_CLIPBOARD,
+    label: t('ai.console.addContext.clipboard'),
+    icon:  'icon-copy',
+  }] : []),
 ]);
 
+function openFilePicker() {
+  if (fileInput.value) {
+    // Allows selecting the same file again
+    fileInput.value.value = '';
+    fileInput.value.click();
+  }
+}
+
+async function onFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+
+  await addFile(input?.files?.[0]);
+
+  if (!uploadError.value) {
+    focusInput();
+  }
+}
+
+async function pasteClipboard() {
+  await addClipboard();
+
+  if (!uploadError.value) {
+    focusInput();
+  }
+}
+
 function selectAddContextOption(id: string) {
+  clearUploadError();
+
   switch (id) {
   case ADD_CONTEXT_SNAPSHOT:
     // Let the dropdown close and release focus before the picker starts listening
     nextTick(() => startSelection());
+    break;
+  case ADD_CONTEXT_FILE:
+    // The click must stay within the user gesture for the browser to open the file picker
+    openFilePicker();
+    break;
+  case ADD_CONTEXT_CLIPBOARD:
+    pasteClipboard();
     break;
   }
 }
@@ -305,6 +365,7 @@ function toggleSpeech(event: Event) {
 
 function clearWarnings() {
   clearSpeechError();
+  clearUploadError();
 }
 
 function focusInput() {
@@ -383,6 +444,16 @@ onMounted(() => {
     data-testid="rancher-ai-ui-chat-console"
   >
     <Banner
+      v-if="uploadError"
+      class="upload-error m-0"
+      color="error"
+      role="alert"
+      closable
+      :label="t(`ai.upload.errors.${ uploadError }`)"
+      data-testid="rancher-ai-ui-chat-console-add-context-error"
+      @close="clearUploadError"
+    />
+    <Banner
       v-if="isSelecting"
       class="snapshot-hint"
       color="info"
@@ -443,8 +514,17 @@ onMounted(() => {
             :options="addContextOptions"
             :disabled="props.disabled"
             :active="isSelecting"
+            @open="refreshClipboard"
             @select="selectAddContextOption"
           />
+          <input
+            ref="fileInput"
+            type="file"
+            class="hide"
+            :disabled="props.disabled"
+            data-testid="rancher-ai-ui-chat-console-add-context-file-input"
+            @change="onFileSelected"
+          >
         </div>
         <SelectAgent
           v-if="props.agents.length > 1"
