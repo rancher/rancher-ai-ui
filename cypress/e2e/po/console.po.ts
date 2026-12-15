@@ -113,27 +113,27 @@ export class ConsolePo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-token-usage-partial"]');
   }
 
-  lhs() {
-    return this.self().find('[data-testid="rancher-ai-ui-chat-console-lhs"]');
+  manualContextActions() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-manual-context-actions"]');
   }
 
-  addContextButton() {
+  addManualContextButton() {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-add-context"]');
   }
 
   /**
    * The "Add context" menu is rendered in a popover, outside the console.
    */
-  addContextOption(id: string) {
+  addManualContextOption(id: string) {
     return cy.get(`[data-testid="rancher-ai-ui-chat-console-add-context-${ id }"]`);
   }
 
   snapshotOption() {
-    return this.addContextOption('snapshot');
+    return this.addManualContextOption('snapshot');
   }
 
   startSnapshot() {
-    this.addContextButton().click();
+    this.addManualContextButton().click();
     this.snapshotOption().click();
     this.snapshotHighlight().should('exist');
   }

@@ -35,21 +35,21 @@ describe('Feature: UI snapshot context', () => {
   });
 
   it('Test 1: Add context control is on the left-hand side of the chat prompt and is accessible', () => {
-    chatConsole.lhs().should('be.visible');
-    // The LHS group is the first item of the prompt action row
-    chatConsole.lhs().should(($lhs) => expect($lhs[0].previousElementSibling).to.equal(null));
-    chatConsole.addContextButton()
+    chatConsole.manualContextActions().should('be.visible');
+    // The manual context actions group is the first item of the prompt action row
+    chatConsole.manualContextActions().should(($actions) => expect($actions[0].previousElementSibling).to.equal(null));
+    chatConsole.addManualContextButton()
       .should('be.visible')
       .and('have.attr', 'aria-label', 'Add context')
       .and('have.attr', 'aria-haspopup', 'menu')
       .and('have.attr', 'aria-expanded', 'false');
-    chatConsole.addContextButton().find('i.icon').should('have.class', 'icon-plus');
+    chatConsole.addManualContextButton().find('i.icon').should('have.class', 'icon-plus');
     chatConsole.self().find('[data-testid="rancher-ai-ui-chat-console-snapshot"]').should('not.exist');
   });
 
   it('Test 1b: Add context menu lists the Snapshot option', () => {
-    chatConsole.addContextButton().click();
-    chatConsole.addContextButton().should('have.attr', 'aria-expanded', 'true');
+    chatConsole.addManualContextButton().click();
+    chatConsole.addManualContextButton().should('have.attr', 'aria-expanded', 'true');
 
     chatConsole.snapshotOption()
       .should('be.visible')
