@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, type PropType } from 'vue';
+import { computed, ref, watch, type PropType } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from '@shell/composables/useI18n';
 import { Context } from '../../types';
@@ -13,7 +13,11 @@ import {
 import RcButton from '@components/RcButton/RcButton.vue';
 
 function _id(item: Context) {
-  return `${ item.tag  }_${  item.value }`;
+  return `${ item.tag }_${ item.value }`;
+}
+
+function sameItems(a: Context[], b: Context[]): boolean {
+  return a.length === b.length && a.every((item, idx) => _id(item) === _id(b[idx]));
 }
 
 const store = useStore();
@@ -26,7 +30,7 @@ const props = defineProps({
       return [];
     },
   },
-  autoSelect: {
+  manual: {
     type: Array as PropType<Context[]>,
     default() {
       return [];
@@ -38,27 +42,38 @@ const props = defineProps({
   },
 });
 
-const selected = ref<Context[]>([]);
+const selectedProvided = ref<Context[]>([]);
 const isOpen = ref(false);
 
-const emit = defineEmits(['update']);
+const emit = defineEmits(['update', 'remove:manual', 'reset']);
 
-watch(() => props.autoSelect, (newVal) => {
-  selected.value = newVal;
-  emit('update', selected.value);
+const selected = computed<Context[]>(() => [
+  ...selectedProvided.value,
+  ...props.manual,
+]);
+
+const hasContext = computed(() => props.options.length > 0 || props.manual.length > 0);
+
+const showReset = computed(() => selectedProvided.value.length !== props.options.length || props.manual.length > 0);
+
+watch(() => props.options, (newVal, oldVal) => {
+  if (oldVal && sameItems(newVal, oldVal)) {
+    return;
+  }
+
+  selectedProvided.value = [...newVal];
 }, { immediate: true });
 
-watch(() => props.options, (newVal) => {
-  selected.value = selected.value.filter((s) => newVal.find((n) => _id(n) === _id(s)));
-  emit('update', selected.value);
-});
+watch(selected, (newVal) => {
+  emit('update', newVal);
+}, { immediate: true });
 
 function showRemoveIcon(item: Context) {
-  return !!selected.value.find((i) => _id(i) === _id(item));
+  return !!selectedProvided.value.find((i) => _id(i) === _id(item));
 }
 
 function toggleItem(item: Context) {
-  if (selected.value.find((i) => _id(i) === _id(item))) {
+  if (selectedProvided.value.find((i) => _id(i) === _id(item))) {
     removeItem(item);
   } else {
     addItem(item);
@@ -66,30 +81,32 @@ function toggleItem(item: Context) {
 }
 
 function addItem(item: Context) {
-  if (selected.value.find((i) => _id(i) === _id(item))) {
+  if (selectedProvided.value.find((i) => _id(i) === _id(item))) {
     return;
   }
-  selected.value = [...selected.value, item];
-  emit('update', selected.value);
+
+  selectedProvided.value = [...selectedProvided.value, item];
 }
 
 function removeItem(item: Context) {
-  selected.value = selected.value.filter((i) => _id(i) !== _id(item));
-  emit('update', selected.value);
+  selectedProvided.value = selectedProvided.value.filter((i) => _id(i) !== _id(item));
 }
 
 function reset() {
-  selected.value = props.options;
-  emit('update', selected.value);
+  selectedProvided.value = [...props.options];
+  emit('reset');
 }
 </script>
 
 <template>
   <div
-    v-if="props.options.length > 0"
+    v-if="hasContext"
     class="context-select"
   >
-    <div class="context-dropdown">
+    <div
+      v-if="props.options.length > 0"
+      class="context-dropdown"
+    >
       <rc-dropdown
         placement="top-end"
         @update:open="isOpen = $event"
@@ -135,14 +152,20 @@ function reset() {
     </div>
     <div class="tags">
       <ContextTag
-        v-for="(item, index) in selected"
-        :key="index"
+        v-for="(item, index) in selectedProvided"
+        :key="`provided-${ index }`"
         :item="item"
         @remove="removeItem(item)"
       />
+      <ContextTag
+        v-for="(item, index) in props.manual"
+        :key="`manual-${ index }`"
+        :item="item"
+        @remove="emit('remove:manual', item)"
+      />
     </div>
     <div
-      v-if="options.length !== selected.length"
+      v-if="showReset"
       class="context-reset"
     >
       <RcButton

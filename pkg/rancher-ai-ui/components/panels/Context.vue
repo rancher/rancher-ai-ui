@@ -10,7 +10,11 @@ import { Context } from '../../types';
 const props = defineProps({
   value: {
     type:    Array as PropType<Context[]>,
-    default: () => ({} as Context[]),
+    default: () => [],
+  },
+  manual: {
+    type:    Array as PropType<Context[]>,
+    default: () => [],
   },
   disabled: {
     type:    Boolean,
@@ -18,7 +22,7 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['select']);
+const emit = defineEmits(['select', 'remove:manual', 'reset']);
 </script>
 
 <template>
@@ -29,9 +33,11 @@ const emit = defineEmits(['select']);
     <SelectContext
       class="select-context"
       :options="props.value"
-      :auto-select="props.value"
+      :manual="props.manual"
       :disabled="props.disabled"
       @update="emit('select', $event)"
+      @remove:manual="emit('remove:manual', $event)"
+      @reset="emit('reset')"
     />
   </div>
 </template>
