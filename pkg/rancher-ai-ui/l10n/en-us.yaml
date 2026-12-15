@@ -826,7 +826,7 @@ aiConfig:
               show-yaml: Show YAML
               show-yaml-diff: Show YAML Diff
               explore: Explore
-              show-widgets: Show Widgets
+              show-widgets: Rancher Widgets
               open-console-logs: Console Logs
               download-logs: Download Logs
               select-option: Select Option

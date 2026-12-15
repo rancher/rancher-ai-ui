@@ -9,6 +9,7 @@ import {
 } from '../../types';
 import { ToolName } from '../tools/types';
 import { extractMessageText } from '../../utils/label';
+import { getExternalToolComponent, getSafeExtensionManager } from '../../utils/tools';
 import Tools from '../tools/index.vue';
 import ResourceButtons from './resource-buttons/index.vue';
 import RouteButtons from './route-buttons/index.vue';
@@ -25,6 +26,7 @@ import { useInputComposable } from '../../composables/useInputComposable';
 
 const store = useStore();
 const { t } = useI18n(store);
+const extensionManager = getSafeExtensionManager();
 
 const props = defineProps({
   message: {
@@ -85,6 +87,20 @@ function handleShowCompleteMessage() {
 }
 
 const widgetTools = computed(() => (props.message.tools || []).filter((tool) => tool.toolName === ToolName.ShowWidgets));
+
+const externalTools = computed(() => (props.message.tools || [])
+  .map((tool, index) => ({
+    key:       `${ tool.toolName }-${ index }`,
+    tool,
+    component: getExternalToolComponent(extensionManager, tool.toolName),
+  }))
+  .filter((entry) => !!entry.component));
+
+const excludedToolNames = computed(() => [
+  ToolName.SelectOption,
+  ToolName.Suggestions,
+  ...externalTools.value.map((entry) => entry.tool.toolName),
+]);
 
 function handleShowThinking() {
   const showThinking = !props.message.showThinking;
@@ -206,16 +222,28 @@ function handleToolAction(event: ToolActionEvent) {
             v-if="widgetTools.length"
             :tools="widgetTools"
           />
+          <div
+            v-if="externalTools.length"
+            class="message-external-tools"
+            data-testid="rancher-ai-ui-chat-message-external-tools"
+          >
+            <component
+              :is="entry.component"
+              v-for="entry in externalTools"
+              :key="entry.key"
+              :tool="entry.tool"
+              :message="props.message"
+              :disabled="props.disabled"
+              @action="handleToolAction"
+            />
+          </div>
         </div>
         <template v-if="!props.message.confirmation">
           <Tools
             :key="props.message.tools?.length"
             class="mmt-2"
             :message="props.message"
-            :exclude="[
-              ToolName.SelectOption,
-              ToolName.Suggestions,
-            ]"
+            :exclude="excludedToolNames"
             :disabled="props.disabled"
           />
           <Tool
@@ -395,6 +423,18 @@ function handleToolAction(event: ToolActionEvent) {
   word-break: break-word;
   white-space: pre-line;
   list-style-position: inside;
+}
+
+.message-external-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  margin-top: 8px;
+  white-space: normal;
 }
 
 .chat-msg-text {
