@@ -41,6 +41,10 @@ export function useInputComposable() {
     consoleRef.value?.focusInput();
   }
 
+  function clearConsoleWarnings() {
+    consoleRef.value?.clearWarnings?.();
+  }
+
   return {
     inputText,
     updateInput,
@@ -48,5 +52,6 @@ export function useInputComposable() {
     cleanInputAndTags,
     setConsoleRef,
     focusConsoleInput,
+    clearConsoleWarnings,
   };
 }

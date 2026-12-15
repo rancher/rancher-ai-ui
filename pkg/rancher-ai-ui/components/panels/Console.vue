@@ -9,17 +9,25 @@ import { useStore } from 'vuex';
 import { useI18n } from '@shell/composables/useI18n';
 import { isMac } from '@shell/utils/platform';
 import RcButton from '@components/RcButton/RcButton.vue';
+import Banner from '@components/Banner/Banner.vue';
 import {
-  Agent, ChatUsage, FormattedMessage, LLMConfig, Message, Role
+  AddContextOption, Agent, ChatUsage, FormattedMessage, LLMConfig, Message, Role
 } from '../../types';
 import SelectAgent from '../agent/SelectAgent.vue';
+import AddContext from '../console/AddContext.vue';
 import LlmModelLabel from '../console/LlmModelLabel.vue';
 import TokenUsage from '../console/TokenUsage.vue';
 import VerifyResultsDisclaimer from '../console/VerifyResultsDisclaimer.vue';
 import { useInputComposable } from '../../composables/useInputComposable';
+import { useSnapshotComposable } from '../../composables/useSnapshotComposable';
+import { useSpeechRecognitionComposable, toSpeechLanguage } from '../../composables/useSpeechRecognitionComposable';
 import { extractMessageText } from '../../utils/label';
 import { getIconWithFallback } from '../../utils/icon';
 import Chat from '../../handlers/chat';
+// @ts-expect-error FIXME: Cannot find module '../../assets/microphone-icon.svg'
+import microphoneIcon from '../../assets/microphone-icon.svg';
+// @ts-expect-error FIXME: Cannot find module '../../assets/microphone-filled-icon.svg'
+import microphoneFilledIcon from '../../assets/microphone-filled-icon.svg';
 
 /**
  * Console panel for AI chat messages input and AI service's configuration.
@@ -80,6 +88,39 @@ const {
   inputText, updateInput, cleanInput, cleanInputAndTags, setConsoleRef
 } = useInputComposable();
 
+const { isSelecting, startSelection, stopSelection } = useSnapshotComposable({ onSelect: () => focusInput() });
+
+const ADD_CONTEXT_SNAPSHOT = 'snapshot';
+
+const addContextOptions = computed<AddContextOption[]>(() => [
+  {
+    id:    ADD_CONTEXT_SNAPSHOT,
+    label: t('ai.console.addContext.snapshot'),
+    icon:  'icon-snapshot',
+  },
+]);
+
+function selectAddContextOption(id: string) {
+  switch (id) {
+  case ADD_CONTEXT_SNAPSHOT:
+    // Let the dropdown close and release focus before the picker starts listening
+    nextTick(() => startSelection());
+    break;
+  }
+}
+
+const {
+  isSupported: isSpeechSupported,
+  isListening,
+  error: speechError,
+  toggle: toggleSpeechRecognition,
+  stop: stopSpeechRecognition,
+  clearError: clearSpeechError,
+} = useSpeechRecognitionComposable({
+  onTranscript: showTranscript,
+  getLanguage:  () => toSpeechLanguage(store.getters?.['i18n/current']?.()),
+});
+
 const promptTextarea = ref<HTMLTextAreaElement | null>(null);
 const isFocused = ref(false);
 const completeText = ref('');
@@ -96,6 +137,7 @@ const text = computed(() => {
 });
 
 function onInputMessage(event: Event) {
+  clearWarnings();
   clearCompleteTextHistory();
   updateInput((event?.target as HTMLTextAreaElement)?.value);
   nextTick(autoResizePrompt);
@@ -199,6 +241,7 @@ function sendContent(event: Event) {
 
   const content = cleanInput(text.value);
 
+  clearWarnings();
   clearCompleteTextHistory();
   updateInput('');
   autoResizePrompt();
@@ -218,6 +261,50 @@ function stopContent(event: Event) {
 function selectAgent(agentName: string) {
   emit('select:agent', agentName);
   nextTick(() => focusInput());
+}
+
+// Input text present when the recognition started: the transcript is appended to it
+let speechBaseText = '';
+
+/**
+ * Shows the words recognized so far after the existing input text, without sending it.
+ */
+function showTranscript(transcript: string, isFinal: boolean) {
+  const separator = speechBaseText && !/\s$/.test(speechBaseText) ? ' ' : '';
+
+  clearCompleteTextHistory();
+  updateInput(`${ speechBaseText }${ separator }${ transcript }`);
+  nextTick(() => {
+    autoResizePrompt();
+
+    if (isFinal) {
+      focusInput();
+    }
+  });
+}
+
+const speechDisabled = computed(() => props.disabled || !!props.pendingResponse);
+
+const speechLabel = computed(() => t(isListening.value ? 'ai.console.actions.speech.stop' : 'ai.console.actions.speech.start'));
+
+function toggleSpeech(event: Event) {
+  event.preventDefault();
+  event.stopPropagation();
+
+  // Holding Enter/Space must not toggle the recognition repeatedly
+  if (speechDisabled.value || (event as KeyboardEvent).repeat) {
+    return;
+  }
+
+  if (!isListening.value) {
+    speechBaseText = inputText.value || '';
+  }
+
+  toggleSpeechRecognition();
+}
+
+function clearWarnings() {
+  clearSpeechError();
 }
 
 function focusInput() {
@@ -252,6 +339,10 @@ watch(
       clearCompleteTextHistory();
     }
 
+    if (newDisabled) {
+      stopSelection();
+    }
+
     if (!newDisabled && (oldDisabled || oldChatId !== newChatId)) {
       nextTick(() => {
         const active = document.activeElement;
@@ -265,11 +356,20 @@ watch(
   }
 );
 
+watch(speechDisabled, (disabled) => {
+  if (disabled) {
+    stopSpeechRecognition();
+  }
+});
+
 onMounted(() => {
   // TODO we can remove this when all supported versions have the 'icon-stop' icon available
   stopIconClass.value = getIconWithFallback('icon-stop', 'icon-close');
 
-  setConsoleRef({ focusInput });
+  setConsoleRef({
+    focusInput,
+    clearWarnings
+  });
 
   nextTick(() => {
     autoResizePrompt();
@@ -282,6 +382,26 @@ onMounted(() => {
     class="chat-console"
     data-testid="rancher-ai-ui-chat-console"
   >
+    <Banner
+      v-if="isSelecting"
+      class="snapshot-hint"
+      color="info"
+      role="status"
+      data-testid="rancher-ai-ui-chat-console-snapshot-hint"
+      :closable="true"
+      :label="t('ai.snapshot.hint')"
+      @close="stopSelection"
+    />
+    <Banner
+      v-if="speechError"
+      class="speech-error m-0"
+      :color="speechError === 'noSpeech' ? 'warning' : 'error'"
+      role="alert"
+      closable
+      :label="t(`ai.console.speech.errors.${ speechError }`)"
+      data-testid="rancher-ai-ui-chat-console-speech-error"
+      @close="clearSpeechError"
+    />
     <div
       class="chat-input-body"
       :class="{
@@ -315,6 +435,17 @@ onMounted(() => {
         @blur="isFocused = false"
       />
       <div class="chat-input-options">
+        <div
+          class="chat-input-manual-context-actions"
+          data-testid="rancher-ai-ui-chat-console-manual-context-actions"
+        >
+          <AddContext
+            :options="addContextOptions"
+            :disabled="props.disabled"
+            :active="isSelecting"
+            @select="selectAddContextOption"
+          />
+        </div>
         <SelectAgent
           v-if="props.agents.length > 1"
           :agents="props.agents"
@@ -326,6 +457,25 @@ onMounted(() => {
           class="chat-input-actions"
           :class="{ 'disabled-panel': props.disabled }"
         >
+          <RcButton
+            v-if="isSpeechSupported"
+            v-clean-tooltip="speechLabel"
+            class="speech-button"
+            :class="{ listening: isListening }"
+            data-testid="rancher-ai-ui-chat-console-speech-toggle"
+            :aria-label="speechLabel"
+            :aria-pressed="isListening ? 'true' : 'false'"
+            :disabled="speechDisabled"
+            @click="toggleSpeech"
+            @keydown.enter="toggleSpeech"
+            @keydown.space="toggleSpeech"
+          >
+            <span
+              class="speech-icon"
+              :style="{ '--speech-icon': `url(${ isListening ? microphoneFilledIcon : microphoneIcon })` }"
+              aria-hidden="true"
+            />
+          </RcButton>
           <RcButton
             v-if="!!props.pendingResponse"
             class="stop-button"
@@ -470,9 +620,32 @@ onMounted(() => {
   gap: 8px;
   padding: 8px;
   min-height: 36px;
+
+  // Overrides the global and RcButton disabled background, including the child components buttons
+  :deep(.btn:disabled) {
+    &, &:hover, &:focus {
+      background-color: transparent;
+      border-color: transparent;
+    }
+  }
+}
+
+.chat-input-manual-context-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: auto;
+}
+
+.snapshot-hint {
+  margin: 0;
 }
 
 .chat-input-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
   .rc-button {
     height: 32px;
     width: 32px;
@@ -491,7 +664,6 @@ onMounted(() => {
     border: none;
 
     &:disabled {
-      background-color: transparent;
       color: var(--primary);
     }
 
@@ -501,19 +673,63 @@ onMounted(() => {
     }
   }
 
+  .rc-button.speech-button {
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    background: transparent;
+    border-radius: 4px;
+    border: none;
+
+    &:hover:not(:disabled) {
+      background-color: var(--accent-btn);
+    }
+
+    &.listening {
+      color: var(--error);
+      background-color: var(--accent-btn);
+      animation: speech-pulse 1.5s ease-in-out infinite;
+    }
+
+    // Masked so the icon inherits the button's text color
+    .speech-icon {
+      width: 18px;
+      height: 18px;
+      background-color: currentColor;
+      mask: var(--speech-icon) center / contain no-repeat;
+    }
+  }
+
   .rc-button.stop-button {
     color: var(--primary);
     background: var(--tertiary, var(--accent-btn));
     padding: var(--rc-button-padding, 0 9px);
 
     &:disabled {
-      background-color: transparent;
       color: var(--primary);
     }
 
     &:hover:not(:disabled) {
       background-color: #c6dcff;
     }
+  }
+}
+
+@keyframes speech-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+
+  50% {
+    box-shadow: 0 0 0 3px var(--error);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-input-actions .rc-button.speech-button.listening {
+    animation: none;
   }
 }
 
