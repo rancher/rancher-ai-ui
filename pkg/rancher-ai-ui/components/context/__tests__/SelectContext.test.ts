@@ -68,7 +68,7 @@ describe('SelectContext.vue', () => {
     await wrapper.setProps({
       options: [clusterCtx, namespaceCtx],
       manual:  [snapshotCtx],
-    });
+    } as any);
 
     expect(wrapper.find('[data-testid="rancher-ai-ui-context-tag-default"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="rancher-ai-ui-context-tag-local"]').exists()).toBe(true);
@@ -88,7 +88,7 @@ describe('SelectContext.vue', () => {
       .querySelector('.vs__deselect')!
       .dispatchEvent(new MouseEvent('click'));
 
-    await wrapper.setProps({ manual: [snapshotCtx] });
+    await wrapper.setProps({ manual: [snapshotCtx] } as any);
 
     // Click Reset
     await wrapper.find('.context-reset button').trigger('click');
@@ -96,7 +96,7 @@ describe('SelectContext.vue', () => {
     expect(wrapper.emitted('reset')).toHaveLength(1);
 
     // Simulate parent clearing manual context in store
-    await wrapper.setProps({ manual: [] });
+    await wrapper.setProps({ manual: [] } as any);
 
     expect(wrapper.find('[data-testid="rancher-ai-ui-context-tag-local"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="rancher-ai-ui-context-tag-default"]').exists()).toBe(true);
