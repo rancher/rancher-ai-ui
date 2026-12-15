@@ -543,6 +543,16 @@ ai:
   generic:
     opensInNewTab: Opens in a new tab
 
+  yamlAutofill:
+    label: Fill with Liz
+    loading: Filling...
+    tooltip: Ask Liz AI to auto-fill this YAML manifest
+    fixLabel: Fix with Liz
+    fixing: Fixing...
+    fixTooltip: Ask Liz AI to fix this YAML manifest
+    errorTitle: Liz YAML Auto-fill Failed
+    errorMessage: Unable to generate YAML with Liz AI.
+
   staging:
     yaml-editor:
       title: View YAML
