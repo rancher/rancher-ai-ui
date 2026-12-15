@@ -10,6 +10,7 @@ export const enum ToolName {
   ShowYamlDiff = 'show-yaml-diff',
   Explore = 'explore',
   ShowLogs = 'open-console-logs',
+  ShowWidgets = 'show-widgets',
   Suggestions = 'suggestions',
   SelectOption = 'select-option'
 }

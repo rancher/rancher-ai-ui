@@ -27,10 +27,34 @@ export interface RuntimeWidgetNode {
   widget: RuntimeWidget;
 }
 
+export interface ResolvedRuntimeWidgetNode extends RuntimeWidgetNode {
+  component: unknown;
+}
+
 export interface RuntimeView {
   name: string;
   cluster: string;
   widgets: RuntimeWidgetNode[];
+}
+
+export function listRegisteredWidgets(extensionManager: any): string[] {
+  return (extensionManager?.listDynamic?.('component') || [])
+    .filter((name: string) => name.startsWith(WIDGET_COMPONENT_PREFIX));
+}
+
+export function resolveRuntimeWidgets(
+  widgets: RuntimeWidgetNode[],
+  extensionManager: any,
+  registeredWidgets: string[] = listRegisteredWidgets(extensionManager)
+): ResolvedRuntimeWidgetNode[] {
+  return widgets.map((node) => {
+    const name = `${ WIDGET_COMPONENT_PREFIX }${ node.widget.kind }`;
+
+    return {
+      ...node,
+      component: registeredWidgets.includes(name) ? extensionManager.getDynamic('component', name) : null,
+    };
+  });
 }
 
 type Loose = Record<string, any>;

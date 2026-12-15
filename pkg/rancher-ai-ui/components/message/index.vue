@@ -15,6 +15,7 @@ import RouteButtons from './route-buttons/index.vue';
 import Tool from '../tools/Tool.vue';
 import SourceLinks from '../tools/components/SourceLinks.vue';
 import Confirmation from './Confirmation.vue';
+import MessageWidgets from './MessageWidgets.vue';
 import ContextTag from '../context/ContextTag.vue';
 import UserAvatar from './avatar/UserAvatar.vue';
 import SystemAvatar from './avatar/SystemAvatar.vue';
@@ -82,6 +83,8 @@ function handleShowCompleteMessage() {
     showCompleteMessage
   }));
 }
+
+const widgetTools = computed(() => (props.message.tools || []).filter((tool) => tool.toolName === ToolName.ShowWidgets));
 
 function handleShowThinking() {
   const showThinking = !props.message.showThinking;
@@ -199,6 +202,10 @@ function handleToolAction(event: ToolActionEvent) {
               'chat-msg-user-expanded': !!props.message.summaryContent && props.message.showCompleteMessage
             }"
           />
+          <MessageWidgets
+            v-if="widgetTools.length"
+            :tools="widgetTools"
+          />
         </div>
         <template v-if="!props.message.confirmation">
           <Tools
@@ -312,10 +319,15 @@ function handleToolAction(event: ToolActionEvent) {
 .chat-message {
   display: flex;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .chat-msg-content {
   margin-right: 40px;
+  min-width: 0;
+  max-width: calc(100% - 40px);
+  flex: 1;
 }
 
 .chat-message-user {
@@ -327,6 +339,7 @@ function handleToolAction(event: ToolActionEvent) {
     align-items: flex-end;
     margin: 0;
     margin-left: 40px;
+    flex: initial;
   }
 
   .chat-msg-text {
@@ -345,6 +358,8 @@ function handleToolAction(event: ToolActionEvent) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 
   /* Hide actions by default, show on hover */
   &:hover .chat-msg-bubble-actions {
