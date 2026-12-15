@@ -119,10 +119,10 @@ describe('Console.vue - add context', () => {
 
   it('should render the add context control on the left-hand side of the prompt with the snapshot option', () => {
     const wrapper = shallowMount(Console, { global });
-    const lhs = wrapper.find('[data-testid="rancher-ai-ui-chat-console-lhs"]');
+    const manualContextActions = wrapper.find('[data-testid="rancher-ai-ui-chat-console-manual-context-actions"]');
 
-    expect(lhs.exists()).toBe(true);
-    expect(lhs.element).toBe(wrapper.find('.chat-input-options').element.firstElementChild);
+    expect(manualContextActions.exists()).toBe(true);
+    expect(manualContextActions.element).toBe(wrapper.find('.chat-input-options').element.firstElementChild);
     expect(addContext(wrapper).props('options')).toStrictEqual([
       {
         id:    'snapshot',

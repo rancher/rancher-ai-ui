@@ -354,8 +354,8 @@ onMounted(() => {
       />
       <div class="chat-input-options">
         <div
-          class="chat-input-lhs"
-          data-testid="rancher-ai-ui-chat-console-lhs"
+          class="chat-input-manual-context-actions"
+          data-testid="rancher-ai-ui-chat-console-manual-context-actions"
         >
           <AddContext
             :options="addContextOptions"
@@ -529,7 +529,7 @@ onMounted(() => {
   }
 }
 
-.chat-input-lhs {
+.chat-input-manual-context-actions {
   display: flex;
   align-items: center;
   gap: 12px;
