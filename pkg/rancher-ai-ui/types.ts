@@ -303,6 +303,8 @@ export interface Message {
   sourceLinks?: SourceLinkItem[];
   timestamp?: Date;
   source?: MessageInternalSource;
+  autoConfirm?: boolean;
+  agent?: string;
 }
 
 export interface FormattedMessage extends Message {
@@ -443,6 +445,9 @@ export interface UITool {
 export interface ToolActionEvent {
   type: ToolActionEventType;
   value: any;
+  summary?: string;
+  autoConfirm?: boolean;
+  agent?: string;
 }
 
 export const enum ToolActionEventType {

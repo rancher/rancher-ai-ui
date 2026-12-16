@@ -100,6 +100,9 @@ export function useChatMessageComposable(
 
   // The current message ended a plan, which is notified with the planning message
   let planningEndNotified = false;
+  // Auto-confirm external tool confirmation once when triggered by a custom widget action
+  let autoConfirmPending = false;
+  let autoConfirmAgent: string | undefined = undefined;
 
   const chatMetadata = computed<ChatMetadata>(() => store.getters['rancher-ai-ui/chat/metadata'] || {});
   const isChatInitialized = computed(() => !!chatMetadata.value.chatId);
@@ -193,6 +196,10 @@ export function useChatMessageComposable(
     let contextContent = selectedContext.value;
     let labels = undefined;
     let source;
+    let targetAgent = agentName.value;
+
+    autoConfirmPending = false;
+    autoConfirmAgent = undefined;
 
     // msg is type of Message
     if (msg && typeof msg === 'object' && msg.messageContent) {
@@ -206,12 +213,21 @@ export function useChatMessageComposable(
       messageContent = msg.messageContent || '';
       contextContent = msg.contextContent || [];
       source = msg.source;
+
+      if (msg.agent && agents.value.some((a) => a.name === msg.agent)) {
+        targetAgent = msg.agent;
+      }
+
+      if (msg.autoConfirm) {
+        autoConfirmPending = true;
+        autoConfirmAgent = targetAgent || undefined;
+      }
     } else { /* msg is type of string */ }
 
     wsSend(ws, formatWSInputMessage({
       prompt:  messageContent,
       context: selectedContext.value,
-      agent:   agentName.value,
+      agent:   targetAgent,
       tools:   toolsSelector.value,
       labels
     }));
@@ -221,7 +237,7 @@ export function useChatMessageComposable(
       .filter(isSingleMessageContext)
       .forEach((c) => store.commit(`${ PRODUCT_NAME }/context/remove`, c.tag));
 
-    const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };
+    const agentMetadata = { agent: agents.value.find((a) => a.name === targetAgent) || {} as Agent };
 
     addMessage({
       role,
@@ -788,6 +804,19 @@ export function useChatMessageComposable(
         }
 
         if (data.startsWith(Tag.ConfirmationStart) && data.endsWith(Tag.ConfirmationEnd)) {
+          if (autoConfirmPending) {
+            autoConfirmPending = false;
+
+            wsSend(ws, formatWSInputMessage({
+              prompt: ConfirmationResponse.Yes,
+              agent:  currentMsg.value?.agentMetadata?.agent?.name || autoConfirmAgent || undefined,
+              tags:   [MessageTag.Confirmation]
+            }));
+
+            setProcessingState({ phase: MessagePhase.Working });
+            break;
+          }
+
           const confirmationActions = formatConfirmationActions(data);
 
           if (confirmationActions) {

@@ -113,7 +113,17 @@ function handleShowThinking() {
 
 function handleToolAction(event: ToolActionEvent) {
   if (event.type === ToolActionEventType.Select) {
-    emit('send:message', event.value);
+    if (event.autoConfirm || event.agent || event.summary) {
+      emit('send:message', {
+        role:           RoleEnum.User,
+        messageContent: event.value,
+        summaryContent: event.summary,
+        autoConfirm:    event.autoConfirm,
+        agent:          event.agent,
+      });
+    } else {
+      emit('send:message', event.value);
+    }
   } else if (event.type === ToolActionEventType.Edit) {
     handleEditBeforeSending(event.value);
   }
