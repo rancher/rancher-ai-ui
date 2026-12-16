@@ -2,9 +2,11 @@ import { Tag } from '../../types';
 import {
   buildYamlAutofillPrompt,
   computeChangedLineNumbers,
+  extractChangeReasons,
   extractYamlFromResponse,
   isHealthyResourceState,
   requestYamlAutofill,
+  resolveLineReason,
 } from '../yaml-autofill';
 
 class MockWebSocket {
@@ -107,6 +109,28 @@ describe('yaml-autofill utils', () => {
     ].join('\n');
 
     expect(computeChangedLineNumbers(oldYaml, newYaml)).toStrictEqual([5]);
+  });
+
+  it('extracts per-change reasons from trailing json block and resolves them by line', () => {
+    const raw = [
+      '```yaml',
+      'apiVersion: v1',
+      'kind: Pod',
+      '```',
+      '```json',
+      '[{"match": "containerPort: 80", "reason": "Replaced invalid port ppppp with 80"}]',
+      '```',
+    ].join('\n');
+
+    expect(extractYamlFromResponse(raw)).toBe('apiVersion: v1\nkind: Pod');
+
+    const reasons = extractChangeReasons(raw);
+
+    expect(reasons).toStrictEqual([{
+      match:  'containerPort: 80',
+      reason: 'Replaced invalid port ppppp with 80',
+    }]);
+    expect(resolveLineReason('      - containerPort: 80', reasons, 'Fallback')).toBe('Replaced invalid port ppppp with 80');
   });
 
   it('streams YAML via ephemeral WebSocket, ignores thinking/control chunks, and cleans up chatId', async() => {

@@ -43,6 +43,85 @@ function isValidYamlManifest(candidate: string): boolean {
   }
 }
 
+export interface YamlChangeReason {
+  match: string;
+  reason: string;
+}
+
+export interface YamlAutofillResult {
+  yaml: string;
+  reasons: YamlChangeReason[];
+}
+
+/**
+ * Extracts optional per-change reasons from a trailing ```json block in Liz's response.
+ */
+export function extractChangeReasons(raw: string): YamlChangeReason[] {
+  const trimmed = (raw || '').trim();
+
+  if (!trimmed) {
+    return [];
+  }
+
+  const jsonMatches = [...trimmed.matchAll(/```json\s*\n([\s\S]*?)```/gi)];
+
+  for (let i = jsonMatches.length - 1; i >= 0; i--) {
+    try {
+      const parsed = JSON.parse(jsonMatches[i][1].trim());
+
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((item) => item && typeof item.reason === 'string' && item.reason.trim())
+          .map((item) => ({
+            match:  typeof item.match === 'string' ? item.match.trim() : '',
+            reason: item.reason.trim(),
+          }));
+      }
+    } catch {
+      // Ignore malformed JSON blocks
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Finds the best matching explanation for a highlighted YAML line.
+ */
+export function resolveLineReason(
+  lineText: string,
+  reasons: YamlChangeReason[],
+  fallbackReason: string
+): string {
+  const normalizedLine = (lineText || '').trim().toLowerCase();
+
+  if (normalizedLine && reasons.length) {
+    const exact = reasons.find((r) => r.match && normalizedLine.includes(r.match.toLowerCase()));
+
+    if (exact) {
+      return exact.reason;
+    }
+
+    // Fall back to matching on the YAML key (before ':')
+    const keyMatch = normalizedLine.match(/^-?\s*([a-z0-9_.-]+)\s*:/i);
+
+    if (keyMatch) {
+      const key = `${ keyMatch[1].toLowerCase() }:`;
+      const byKey = reasons.find((r) => r.match.toLowerCase().includes(key));
+
+      if (byKey) {
+        return byKey.reason;
+      }
+    }
+  }
+
+  if (reasons.length === 1) {
+    return reasons[0].reason;
+  }
+
+  return fallbackReason;
+}
+
 /**
  * Extracts valid YAML from an LLM response, stripping optional Markdown code fences.
  * Returns an empty string if the response contains only prose instead of a YAML manifest.
@@ -171,8 +250,8 @@ export function buildYamlAutofillPrompt(
       '- Do NOT call any tools to inspect, patch, update, create, or modify resources in the cluster. The complete live cluster YAML is provided below.',
       '- Use the original cluster YAML below as the baseline so NO existing fields or sections are lost or oversimplified (even if the editor YAML was partially deleted or broken).',
       '- Keep any intentional valid edits from the editor YAML, restore any accidentally deleted/truncated sections from the original cluster YAML, and apply the minimal fix needed for any errors (such as invalid container image names, bad ports/probes, or YAML/spec errors).',
-      '- Do NOT write any diagnosis, explanation, headings, or prose.',
-      '- Your ENTIRE response MUST be a single ```yaml code block containing ONLY the complete, fixed, valid YAML manifest.',
+      '- Do NOT write any diagnosis, explanation, headings, or prose outside the code blocks.',
+      '- Return a ```yaml code block containing the complete, fixed, valid YAML manifest, followed by a short ```json code block listing each change as [{"match": "<changed YAML line snippet>", "reason": "<short reason for the fix>"}].',
       ...(baseYaml ? ['', 'Original cluster YAML:', '```yaml', baseYaml, '```'] : []),
       ...(hasEditorDiff ? ['', 'Current editor YAML:', '```yaml', trimmed, '```'] : []),
     ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n');
@@ -212,10 +291,10 @@ export interface YamlAutofillRequestArgs {
 }
 
 /**
- * Sends a standalone, ephemeral WebSocket request to Liz and resolves with the extracted YAML.
- * Does not touch the chat panel state and deletes the temporary chat session on completion.
+ * Sends a standalone, ephemeral WebSocket request to Liz and resolves with the extracted YAML
+ * and any per-line change reasons.
  */
-export function requestYamlAutofill(args: YamlAutofillRequestArgs): Promise<string> {
+export function requestYamlAutofillWithReasons(args: YamlAutofillRequestArgs): Promise<YamlAutofillResult> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(args.wsUrl);
     let chatId: string | null = null;
@@ -250,7 +329,10 @@ export function requestYamlAutofill(args: YamlAutofillRequestArgs): Promise<stri
         if (!yaml) {
           reject(new Error('Empty YAML response from Liz.'));
         } else {
-          resolve(yaml);
+          resolve({
+            yaml,
+            reasons: extractChangeReasons(content),
+          });
         }
       }
     };
@@ -341,4 +423,14 @@ export function requestYamlAutofill(args: YamlAutofillRequestArgs): Promise<stri
       }
     };
   });
+}
+
+/**
+ * Sends a standalone, ephemeral WebSocket request to Liz and resolves with the extracted YAML.
+ * Does not touch the chat panel state and deletes the temporary chat session on completion.
+ */
+export async function requestYamlAutofill(args: YamlAutofillRequestArgs): Promise<string> {
+  const result = await requestYamlAutofillWithReasons(args);
+
+  return result.yaml;
 }

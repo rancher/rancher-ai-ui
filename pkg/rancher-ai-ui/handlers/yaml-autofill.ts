@@ -12,10 +12,12 @@ import {
 import { Context, HookContextTag } from '../types';
 import {
   YamlAutofillMode,
+  YamlChangeReason,
   buildYamlAutofillPrompt,
   computeChangedLineNumbers,
   isHealthyResourceState,
-  requestYamlAutofill,
+  requestYamlAutofillWithReasons,
+  resolveLineReason,
 } from '../utils/yaml-autofill';
 import { warn } from '../utils/log';
 
@@ -23,6 +25,7 @@ const BUTTON_TEST_ID = 'rancher-ai-ui-yaml-autofill';
 const CHAT_CONTAINER_SELECTOR = '[data-testid="rancher-ai-ui-chat-container"]';
 const YAML_EDITOR_SELECTOR = '.yaml-editor .codemirror-container';
 const HIGHLIGHT_ATTR = 'data-rancher-ai-changed';
+const REASON_ATTR = 'data-rancher-ai-reason';
 
 interface EditorModeInfo {
   mode: YamlAutofillMode;
@@ -136,16 +139,79 @@ class YamlAutofillHandler {
   private observer: MutationObserver | null = null;
   private highlightCleanups: WeakMap<HTMLElement, () => void> = new WeakMap();
 
-  private highlightChangedLines(cmEditor: HTMLElement, view: EditorView, changedLines: number[]) {
+  private highlightChangedLines(
+    cmEditor: HTMLElement,
+    view: EditorView,
+    changedLines: number[],
+    reasons: YamlChangeReason[] = [],
+    fallbackReason = 'Updated by Liz AI'
+  ) {
     this.highlightCleanups.get(cmEditor)?.();
 
     if (!changedLines.length) {
       return;
     }
 
+    const tooltip = document.createElement('div');
+
+    tooltip.setAttribute('data-testid', 'rancher-ai-ui-yaml-change-tooltip');
+    tooltip.style.position = 'fixed';
+    tooltip.style.zIndex = '1000';
+    tooltip.style.pointerEvents = 'none';
+    tooltip.style.display = 'none';
+    tooltip.style.alignItems = 'center';
+    tooltip.style.gap = '6px';
+    tooltip.style.maxWidth = '380px';
+    tooltip.style.padding = '6px 10px';
+    tooltip.style.borderRadius = '6px';
+    tooltip.style.border = '1px solid var(--secondary-border, var(--primary))';
+    tooltip.style.background = 'var(--body-bg)';
+    tooltip.style.color = 'var(--body-text)';
+    tooltip.style.fontSize = '12px';
+    tooltip.style.lineHeight = '1.35';
+    tooltip.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.22)';
+
+    const tooltipIcon = document.createElement('i');
+
+    tooltipIcon.className = 'icon icon-ai';
+    tooltipIcon.style.color = 'var(--on-secondary, var(--primary))';
+    tooltipIcon.style.flexShrink = '0';
+
+    const tooltipText = document.createElement('span');
+
+    tooltip.appendChild(tooltipIcon);
+    tooltip.appendChild(tooltipText);
+    document.body.appendChild(tooltip);
+
+    const hideTooltip = () => {
+      tooltip.style.display = 'none';
+    };
+
+    const showTooltipForLine = (lineEl: HTMLElement) => {
+      const reason = lineEl.getAttribute(REASON_ATTR);
+
+      if (!reason) {
+        hideTooltip();
+
+        return;
+      }
+
+      tooltipText.textContent = reason;
+      tooltip.style.display = 'inline-flex';
+
+      const rect = lineEl.getBoundingClientRect();
+      const tipRect = tooltip.getBoundingClientRect();
+      const top = rect.top - tipRect.height - 6 >= 8 ? rect.top - tipRect.height - 6 : rect.bottom + 6;
+      const left = Math.min(Math.max(8, rect.left + 12), window.innerWidth - tipRect.width - 8);
+
+      tooltip.style.top = `${ Math.round(top) }px`;
+      tooltip.style.left = `${ Math.round(left) }px`;
+    };
+
     const clearHighlights = () => {
       cmEditor.querySelectorAll<HTMLElement>(`.cm-line[${ HIGHLIGHT_ATTR }]`).forEach((el) => {
         el.removeAttribute(HIGHLIGHT_ATTR);
+        el.removeAttribute(REASON_ATTR);
         el.style.backgroundColor = '';
         el.style.boxShadow = '';
       });
@@ -162,13 +228,16 @@ class YamlAutofillHandler {
         }
 
         try {
-          const pos = doc.line(lineNum).from;
-          const { node } = view.domAtPos(pos);
+          const line = doc.line(lineNum);
+          const { node } = view.domAtPos(line.from);
           const el = node instanceof HTMLElement ? node : node.parentElement;
           const lineEl = el?.closest<HTMLElement>('.cm-line');
 
           if (lineEl) {
+            const reason = resolveLineReason(line.text, reasons, fallbackReason);
+
             lineEl.setAttribute(HIGHLIGHT_ATTR, 'true');
+            lineEl.setAttribute(REASON_ATTR, reason);
             lineEl.style.backgroundColor = 'color-mix(in srgb, var(--primary) 18%, transparent)';
             lineEl.style.boxShadow = 'inset 3px 0 0 var(--primary)';
           }
@@ -180,16 +249,35 @@ class YamlAutofillHandler {
 
     const scroller = cmEditor.querySelector<HTMLElement>('.cm-scroller');
     const content = cmEditor.querySelector<HTMLElement>('.cm-content');
-    const onScroll = () => requestAnimationFrame(applyHighlights);
+    const onScroll = () => {
+      hideTooltip();
+      requestAnimationFrame(applyHighlights);
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const lineEl = target?.closest<HTMLElement>(`.cm-line[${ HIGHLIGHT_ATTR }]`);
+
+      if (lineEl) {
+        showTooltipForLine(lineEl);
+      } else {
+        hideTooltip();
+      }
+    };
 
     const cleanup = () => {
+      hideTooltip();
+      tooltip.remove();
       clearHighlights();
       scroller?.removeEventListener('scroll', onScroll);
+      content?.removeEventListener('mousemove', onMouseMove);
+      content?.removeEventListener('mouseleave', hideTooltip);
       content?.removeEventListener('beforeinput', cleanup);
       this.highlightCleanups.delete(cmEditor);
     };
 
     scroller?.addEventListener('scroll', onScroll, { passive: true });
+    content?.addEventListener('mousemove', onMouseMove);
+    content?.addEventListener('mouseleave', hideTooltip);
     content?.addEventListener('beforeinput', cleanup, { once: true });
     this.highlightCleanups.set(cmEditor, cleanup);
 
@@ -485,7 +573,7 @@ class YamlAutofillHandler {
           originalYaml,
         });
 
-        const yaml = await requestYamlAutofill({
+        const { yaml, reasons } = await requestYamlAutofillWithReasons({
           prompt,
           context,
           wsUrl,
@@ -517,7 +605,13 @@ class YamlAutofillHandler {
               scrollIntoView: true,
             });
 
-            this.highlightChangedLines(cmEditor, latestView, changedLines);
+            this.highlightChangedLines(
+              cmEditor,
+              latestView,
+              changedLines,
+              reasons,
+              t('ai.yamlAutofill.defaultChangeReason', {}, true)
+            );
           }
         }
       } catch (err: any) {

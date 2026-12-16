@@ -550,6 +550,7 @@ ai:
     fixLabel: Fix with Liz
     fixing: Fixing...
     fixTooltip: Ask Liz AI to fix this YAML manifest
+    defaultChangeReason: Updated by Liz AI
     errorTitle: Liz YAML Auto-fill Failed
     errorMessage: Unable to generate YAML with Liz AI.
 
