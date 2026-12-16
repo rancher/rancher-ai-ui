@@ -187,6 +187,21 @@ ai:
     actions:
       stop: Stop message
       send: Send message
+      speech:
+        start: Start voice input
+        stop: Stop voice input
+    addContext:
+      label: Add context
+      snapshot: Take a snapshot of the UI
+      uploadFile: Upload file
+      clipboard: Copy from clipboard
+    speech:
+      errors:
+        notAllowed: Microphone access was denied. Allow microphone access in your browser to use voice input.
+        noSpeech: No speech was detected. Please try again.
+        network: Voice input failed because of a network error. Please try again.
+        audioCapture: No microphone was found. Make sure a microphone is connected and configured.
+        generic: Voice input failed. Please try again.
     tokenUsage:
       title: Overall Usage
       label: 'Tokens used:'
@@ -216,6 +231,18 @@ ai:
     resources:
       cluster: Cluster
       namespace: Namespace
+  snapshot:
+    label: Snapshot
+    hint: 'Click an area of the page to share it with Liz. Use the Up/Down arrow keys to widen or narrow the selection, Enter to confirm and Escape to cancel.'
+  upload:
+    clipboard:
+      label: Clipboard
+    errors:
+      tooLarge: The content is too large to be added as context. The maximum size is 100 KB.
+      binary: Only text files can be added as context.
+      empty: The content is empty and cannot be added as context.
+      read: The file could not be read. Please try again.
+      clipboard: The clipboard could not be read. Make sure the browser is allowed to access it.
   notifications:
     message:
       title: Rancher AI Assistant
