@@ -1,2 +1,5 @@
-rancher-ai-ui-1.1.1
 rancher-ai-ui-1.0.3
+rancher-ai-ui-1.0.4
+rancher-ai-ui-1.1.1
+rancher-ai-ui-1.1.2
+rancher-ai-ui-1.2.0
