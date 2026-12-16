@@ -30,6 +30,56 @@ interface EditorModeInfo {
   isCreate: boolean;
 }
 
+/**
+ * Fetches the current resource YAML from Rancher using the exact same API
+ * as @shell/components/ResourceDetail/index.vue (`followLink('view')` + `cleanForDownload`).
+ */
+async function fetchOriginalResourceYaml(store: Store<any>): Promise<string | null> {
+  try {
+    const route = store.state?.targetRoute || (store as any).$router?.currentRoute?.value;
+    const params = route?.params || {};
+    const resource = params.resource as string | undefined;
+    const id = params.id as string | undefined;
+    const namespace = params.namespace as string | undefined;
+
+    if (!resource || !id) {
+      return null;
+    }
+
+    const fqid = namespace ? `${ namespace }/${ id }` : id;
+    const inStore = store.getters['currentStore']?.(resource) || 'cluster';
+    let model = store.getters[`${ inStore }/byId`]?.(resource, fqid);
+
+    if (!model) {
+      model = await store.dispatch(`${ inStore }/find`, {
+        type: resource,
+        id:   fqid,
+      });
+    }
+
+    if (!model?.hasLink?.('view')) {
+      return null;
+    }
+
+    const response = await model.followLink('view', { headers: { accept: 'application/yaml' } });
+    const rawYaml = response?.data || response;
+
+    if (typeof rawYaml !== 'string' || !rawYaml.trim()) {
+      return null;
+    }
+
+    if (typeof model.cleanForDownload === 'function') {
+      return await model.cleanForDownload(rawYaml, { editing: true });
+    }
+
+    return rawYaml;
+  } catch (err) {
+    warn('Failed to fetch original resource YAML from Rancher:', err);
+
+    return null;
+  }
+}
+
 function detectEditorMode(store: Store<any>): EditorModeInfo {
   const pathname = window.location?.pathname || '';
   const searchParams = new URLSearchParams(window.location?.search || '');
@@ -365,10 +415,6 @@ class YamlAutofillHandler {
 
       const { mode, status, isCreate } = detectEditorMode(store);
       const currentYaml = view.state.doc.toString();
-      const prompt = buildYamlAutofillPrompt(currentYaml, {
-        mode,
-        status
-      });
       const context = store.getters[`${ PRODUCT_NAME }/context/all`] || [];
       const wsUrl = `wss://${ window.location.host }/api/v1/namespaces/${ AGENT_NAMESPACE }/services/http:${ AGENT_NAME }:80/proxy/${ AGENT_WS_API_PATH }`;
       const apiBase = `/api/v1/namespaces/${ AGENT_NAMESPACE }/services/http:${ AGENT_NAME }:80/proxy/${ AGENT_REST_API_PATH }`;
@@ -376,6 +422,14 @@ class YamlAutofillHandler {
       setLoading(true, mode);
 
       try {
+        const originalYaml = !isCreate ? (await fetchOriginalResourceYaml(store)) || '' : '';
+        const prompt = buildYamlAutofillPrompt(currentYaml, {
+          mode,
+          status,
+          isCreate,
+          originalYaml,
+        });
+
         const yaml = await requestYamlAutofill({
           prompt,
           context,
@@ -386,7 +440,8 @@ class YamlAutofillHandler {
         const latestView = EditorView.findFromDOM(cmEditor);
 
         if (latestView && !latestView.state.readOnly) {
-          const changedLines = !isCreate ? computeChangedLineNumbers(currentYaml, yaml) : [];
+          const baselineYaml = originalYaml || currentYaml;
+          const changedLines = !isCreate ? computeChangedLineNumbers(baselineYaml, yaml) : [];
 
           latestView.dispatch({
             changes: {

@@ -67,13 +67,18 @@ describe('yaml-autofill utils', () => {
     expect(fillPrompt).toContain('working Kubernetes YAML example');
     expect(buildYamlAutofillPrompt('')).toContain('working Kubernetes YAML example');
 
-    const fixPrompt = buildYamlAutofillPrompt('image: assdas', {
-      mode:   'fix',
-      status: 'ImagePullBackOff',
+    const fixPrompt = buildYamlAutofillPrompt('kind: Pod', {
+      mode:         'fix',
+      status:       'ImagePullBackOff',
+      isCreate:     false,
+      originalYaml: 'apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - image: assdas',
     });
 
     expect(fixPrompt).toContain('ImagePullBackOff');
     expect(fixPrompt).toContain('image: assdas');
+    expect(fixPrompt).toContain('Original cluster YAML:');
+    expect(fixPrompt).toContain('Current editor YAML:');
+    expect(fixPrompt).toContain('Do NOT call any tools');
   });
 
   it('distinguishes healthy resource states from non-active states', () => {

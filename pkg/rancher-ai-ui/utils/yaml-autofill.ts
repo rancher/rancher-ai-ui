@@ -152,26 +152,30 @@ export function computeChangedLineNumbers(oldYaml: string, newYaml: string): num
  */
 export function buildYamlAutofillPrompt(
   currentYaml: string,
-  options: { mode?: YamlAutofillMode; status?: string } = {}
+  options: { mode?: YamlAutofillMode; status?: string; isCreate?: boolean; originalYaml?: string } = {}
 ): string {
   const trimmed = (currentYaml || '').trim();
+  const original = (options.originalYaml || '').trim();
   const mode = options.mode || 'fill';
   const status = (options.status || '').trim();
+  const isCreate = options.isCreate ?? (mode !== 'fix');
 
-  if (mode === 'fix' && trimmed) {
+  if (!isCreate) {
+    const baseYaml = original || trimmed;
+    const hasEditorDiff = !!original && !!trimmed && original !== trimmed;
+
     return [
-      'You are editing a Kubernetes YAML manifest directly in the Rancher YAML editor.',
-      status ? `The resource is currently not active and has status/error: ${ status }.` : 'The resource is currently not active.',
+      'You are fixing or updating the YAML manifest of an EXISTING Kubernetes resource in the Rancher YAML editor.',
+      status ? `The resource is currently not active and has status/error: ${ status }.` : '',
       'Rules:',
-      '- Do NOT call any tools to inspect, patch, update, create, or modify resources in the cluster. All information you need is in the YAML below.',
-      '- Identify and fix the issue directly in the YAML (e.g. replace an invalid/non-existent container image with a valid working image such as nginx:alpine, fix bad ports/probes/spec fields) while making minimal changes and preserving all other existing fields.',
+      '- Do NOT call any tools to inspect, patch, update, create, or modify resources in the cluster. The complete live cluster YAML is provided below.',
+      '- Use the original cluster YAML below as the baseline so NO existing fields or sections are lost or oversimplified (even if the editor YAML was partially deleted or broken).',
+      '- Keep any intentional valid edits from the editor YAML, restore any accidentally deleted/truncated sections from the original cluster YAML, and apply the minimal fix needed for any errors (such as invalid container image names, bad ports/probes, or YAML/spec errors).',
       '- Do NOT write any diagnosis, explanation, headings, or prose.',
       '- Your ENTIRE response MUST be a single ```yaml code block containing ONLY the complete, fixed, valid YAML manifest.',
-      '',
-      '```yaml',
-      trimmed,
-      '```',
-    ].join('\n');
+      ...(baseYaml ? ['', 'Original cluster YAML:', '```yaml', baseYaml, '```'] : []),
+      ...(hasEditorDiff ? ['', 'Current editor YAML:', '```yaml', trimmed, '```'] : []),
+    ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n');
   }
 
   if (trimmed) {
