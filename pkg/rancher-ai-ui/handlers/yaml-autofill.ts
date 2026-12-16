@@ -269,9 +269,7 @@ class YamlAutofillHandler {
     button.setAttribute('data-testid', BUTTON_TEST_ID);
     button.title = initialLabels.tooltip;
 
-    button.style.position = 'absolute';
-    button.style.top = '8px';
-    button.style.right = '12px';
+    button.style.position = 'fixed';
     button.style.zIndex = '20';
     button.style.display = 'inline-flex';
     button.style.alignItems = 'center';
@@ -318,7 +316,64 @@ class YamlAutofillHandler {
       button.style.pointerEvents = visible ? 'auto' : 'none';
     };
 
+    let rafId: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
+    const cleanupPosition = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.removeEventListener('scroll', schedulePositionUpdate, true);
+      window.removeEventListener('resize', schedulePositionUpdate);
+      resizeObserver?.disconnect();
+    };
+
+    const updatePosition = () => {
+      if (!container.isConnected) {
+        cleanupPosition();
+
+        return;
+      }
+
+      const rect = container.getBoundingClientRect();
+      const header = document.querySelector<HTMLElement>('header.header, header');
+      const headerBottom = header ? header.getBoundingClientRect().bottom : 55;
+      const minTop = Math.max(rect.top + 8, headerBottom + 8);
+      const maxTop = rect.bottom - height - 8;
+
+      if (maxTop < minTop || rect.width <= 0 || rect.height <= 0) {
+        button.style.visibility = 'hidden';
+
+        return;
+      }
+
+      button.style.visibility = 'visible';
+      button.style.top = `${ Math.round(minTop) }px`;
+      button.style.right = `${ Math.round(Math.max(12, window.innerWidth - rect.right + 12)) }px`;
+    };
+
+    function schedulePositionUpdate() {
+      if (rafId !== null) {
+        return;
+      }
+
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        updatePosition();
+      });
+    }
+
+    updatePosition();
     updateVisibility();
+
+    window.addEventListener('scroll', schedulePositionUpdate, true);
+    window.addEventListener('resize', schedulePositionUpdate);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => schedulePositionUpdate());
+      resizeObserver.observe(container);
+    }
 
     container.addEventListener('mouseenter', () => {
       isEditorHovered = true;
@@ -440,8 +495,7 @@ class YamlAutofillHandler {
         const latestView = EditorView.findFromDOM(cmEditor);
 
         if (latestView && !latestView.state.readOnly) {
-          const baselineYaml = originalYaml || currentYaml;
-          const changedLines = !isCreate ? computeChangedLineNumbers(baselineYaml, yaml) : [];
+          const changedLines = !isCreate ? computeChangedLineNumbers(currentYaml, yaml) : [];
 
           latestView.dispatch({
             changes: {
