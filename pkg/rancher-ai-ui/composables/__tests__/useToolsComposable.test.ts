@@ -170,6 +170,17 @@ describe('useToolsComposable', () => {
       expect(await mounted.composable.getToolsSelector()).toBeUndefined();
     });
 
+    it('should return undefined when no tools are defined', async() => {
+      mockStore.dispatch.mockResolvedValue(buildConfigMap(mockToolsConfigData.config, []));
+
+      const mounted = await mountComposable();
+
+      wrapper = mounted.wrapper;
+      mounted.composable.toolsRequiredAction.value = ToolsDefinitionActionType.None;
+
+      expect(await mounted.composable.getToolsSelector()).toBeUndefined();
+    });
+
     it('should return undefined when the ConfigMap data cannot be parsed', async() => {
       const configMap = buildConfigMap();
 
