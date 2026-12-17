@@ -3,7 +3,9 @@ import {
 } from '@jest/globals';
 import { computed, defineComponent, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import { MessageStopType, PlanningStopType, Role, Tag } from '../../types';
+import {
+  MessagePhase, MessageStopType, PlanningStopType, Role, Tag
+} from '../../types';
 import { useChatMessageComposable } from '../useChatMessageComposable';
 import { ToolName } from '../../components/tools/types';
 
@@ -1177,6 +1179,10 @@ describe('useChatMessageComposable', () => {
       expect(mockGetToolsSelector).toHaveBeenCalled();
       expect(welcomeMessage.completed).toBe(true);
       expect(welcomeMessage.tools).toBeUndefined();
+      expect(mockStore.commit).toHaveBeenLastCalledWith(
+        'rancher-ai-ui/chat/setProcessingState',
+        expect.objectContaining({ processingState: expect.objectContaining({ phase: MessagePhase.Idle }) })
+      );
     });
   });
 

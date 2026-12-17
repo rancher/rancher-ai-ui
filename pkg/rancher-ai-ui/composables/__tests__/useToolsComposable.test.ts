@@ -158,13 +158,15 @@ describe('useToolsComposable', () => {
       expect(await mounted.composable.getToolsSelector()).toBeUndefined();
     });
 
-    it('should return undefined when a tools definition action is pending', async() => {
+    it('should return undefined when a tools definition Update action is pending', async() => {
       // ConfigMap without tools differs from the UI definition: an Update action is required
       mockStore.dispatch.mockResolvedValue(buildConfigMap(mockToolsConfigData.config, []));
 
       const mounted = await mountComposable();
 
       wrapper = mounted.wrapper;
+      // A ConfigMap with valid, enabled tools must still be ignored while the Update is pending
+      mockStore.dispatch.mockResolvedValue(buildConfigMap());
 
       expect(mounted.composable.toolsRequiredAction.value).toBe(ToolsDefinitionActionType.Update);
       expect(await mounted.composable.getToolsSelector()).toBeUndefined();
