@@ -5,11 +5,13 @@ import { computed, defineComponent } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { MessageStopType, PlanningStopType, Role, Tag } from '../../types';
 import { useChatMessageComposable } from '../useChatMessageComposable';
+import { ToolName } from '../../components/tools/types';
 
 let mockStore: any;
 let mockComponent: any;
 
 const mockSendNotification = jest.fn();
+const mockGetToolsSelector = jest.fn<() => Promise<any>>();
 
 jest.mock('vuex', () => ({ useStore: () => mockStore }));
 jest.mock('../../handlers/notification', () => ({
@@ -25,6 +27,7 @@ jest.mock('../../utils/log', () => ({
   warn:  jest.fn(),
   error: jest.fn()
 }));
+jest.mock('../useToolsComposable', () => ({ useToolsComposable: () => ({ getToolsSelector: mockGetToolsSelector }) }));
 jest.mock('@shell/composables/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 // Helper: Create a real Vue component that uses the composable
@@ -53,6 +56,7 @@ function createTestComponent(setupData?: any) {
 describe('useChatMessageComposable', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGetToolsSelector.mockResolvedValue(undefined);
 
     // Create fresh mockStore for each test
     mockStore = {
@@ -696,7 +700,7 @@ describe('useChatMessageComposable', () => {
   });
 
   describe('function: wsSend', () => {
-    it('should send message when WebSocket is open', () => {
+    it('should send message when WebSocket is open', async() => {
       mockComponent = mount(createTestComponent());
 
       const mockWs = {
@@ -708,12 +712,12 @@ describe('useChatMessageComposable', () => {
 
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => 'Test message');
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       expect(mockWs.send).toHaveBeenCalled();
     });
 
-    it('should NOT send message when WebSocket is closed', () => {
+    it('should NOT send message when WebSocket is closed', async() => {
       mockComponent = mount(createTestComponent());
 
       const mockWs = {
@@ -725,22 +729,22 @@ describe('useChatMessageComposable', () => {
 
       const { onopen } = mockComponent.vm;
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       expect(mockWs.send).not.toHaveBeenCalled();
     });
 
-    it('should NOT send message when WebSocket is null', () => {
+    it('should NOT send message when WebSocket is null', async() => {
       mockComponent = mount(createTestComponent());
 
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => 'Test message');
 
       const { onopen } = mockComponent.vm;
 
-      expect(() => onopen({ target: null } as any)).not.toThrow();
+      await expect(onopen({ target: null } as any)).resolves.toBeUndefined();
     });
 
-    it('should NOT send message when WebSocket readyState is CONNECTING', () => {
+    it('should NOT send message when WebSocket readyState is CONNECTING', async() => {
       mockComponent = mount(createTestComponent());
 
       const mockWs = {
@@ -752,12 +756,12 @@ describe('useChatMessageComposable', () => {
 
       const { onopen } = mockComponent.vm;
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       expect(mockWs.send).not.toHaveBeenCalled();
     });
 
-    it('should send properly formatted message to WebSocket', () => {
+    it('should send properly formatted message to WebSocket', async() => {
       mockComponent = mount(createTestComponent());
 
       const mockWs = {
@@ -771,14 +775,14 @@ describe('useChatMessageComposable', () => {
 
       const { onopen } = mockComponent.vm;
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       expect(mockWs.send).toHaveBeenCalledWith(expect.any(String));
     });
   });
 
   describe('function: onclose', () => {
-    it('should mark current message as completed when onclose is called', () => {
+    it('should mark current message as completed when onclose is called', async() => {
       mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => ({
         id:        'msg-1',
         completed: false
@@ -796,7 +800,7 @@ describe('useChatMessageComposable', () => {
       );
     });
 
-    it('should clear message box when onclose is called', () => {
+    it('should clear message box when onclose is called', async() => {
       mockStore.commit.mockClear();
 
       mockComponent = mount(createTestComponent());
@@ -811,7 +815,7 @@ describe('useChatMessageComposable', () => {
       expect(clearMessageBoxCalls.length).toBeGreaterThan(0);
     });
 
-    it('should set processing state to idle on close', () => {
+    it('should set processing state to idle on close', async() => {
       mockStore.commit.mockClear();
 
       mockComponent = mount(createTestComponent());
@@ -825,7 +829,7 @@ describe('useChatMessageComposable', () => {
       );
     });
 
-    it('should handle gracefully when no current message exists', () => {
+    it('should handle gracefully when no current message exists', async() => {
       mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => null);
 
       mockComponent = mount(createTestComponent());
@@ -839,7 +843,7 @@ describe('useChatMessageComposable', () => {
       );
     });
 
-    it('should abort pending authentication requests on close', () => {
+    it('should abort pending authentication requests on close', async() => {
       mockComponent = mount(createTestComponent());
       const { onclose } = mockComponent.vm;
 
@@ -850,7 +854,7 @@ describe('useChatMessageComposable', () => {
       expect(mockStore.commit).toHaveBeenCalled();
     });
 
-    it('should transition to idle phase from various processing states', () => {
+    it('should transition to idle phase from various processing states', async() => {
       mockStore.getters['rancher-ai-ui/chat/processingState'] = jest.fn(() => ({ phase: 'processing' }));
       mockStore.commit.mockClear();
 
@@ -884,7 +888,7 @@ describe('useChatMessageComposable', () => {
   });
 
   describe('function: onopen', () => {
-    it('should send message via WebSocket when messageBox has content', () => {
+    it('should send message via WebSocket when messageBox has content', async() => {
       const messageBoxContent = JSON.stringify({ messageContent: 'User query' });
 
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => messageBoxContent);
@@ -899,13 +903,13 @@ describe('useChatMessageComposable', () => {
         close:      jest.fn()
       } as any;
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       // VERIFY: WebSocket send was called
       expect(mockWs.send).toHaveBeenCalled();
     });
 
-    it('should NOT send message via WebSocket when messageBox is null', () => {
+    it('should NOT send message via WebSocket when messageBox is null', async() => {
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => null);
       mockStore.dispatch.mockClear();
 
@@ -918,13 +922,13 @@ describe('useChatMessageComposable', () => {
         close:      jest.fn()
       } as any;
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       // VERIFY: WebSocket send was NOT called
       expect(mockWs.send).not.toHaveBeenCalled();
     });
 
-    it('should handle missing WebSocket gracefully and not cause errors', () => {
+    it('should handle missing WebSocket gracefully and not cause errors', async() => {
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => 'message');
       mockStore.commit.mockClear();
 
@@ -932,12 +936,12 @@ describe('useChatMessageComposable', () => {
       const { onopen } = mockComponent.vm;
 
       // VERIFY: passing null target doesn't throw and handles gracefully
-      expect(() => onopen({ target: null } as any)).not.toThrow();
+      await expect(onopen({ target: null } as any)).resolves.toBeUndefined();
       // Verify the composable still functions - no dispatch/commit should occur with null target
       expect(mockStore.commit.mock.calls.length).toBe(0);
     });
 
-    it('should trigger store dispatch when messageBox exists', () => {
+    it('should trigger store dispatch when messageBox exists', async() => {
       const messageBoxContent = JSON.stringify({
         messageContent: 'What is Kubernetes?',
         role:           Role.User
@@ -955,7 +959,7 @@ describe('useChatMessageComposable', () => {
         close:      jest.fn()
       } as any;
 
-      onopen({ target: mockWs } as any);
+      await onopen({ target: mockWs } as any);
 
       // VERIFY: dispatch was called for sendUserInput
       expect(mockStore.dispatch).toHaveBeenCalledWith(
@@ -965,20 +969,118 @@ describe('useChatMessageComposable', () => {
     });
   });
 
-  describe('function: ensureWelcomeMessage', () => {
-    it('should call fetchUIToolsCalls when welcome message is added', async() => {
-      // Setup: no messages, has tools selector
-      mockStore.getters['rancher-ai-ui/chat/messages'] = jest.fn(() => ({}));
-      mockStore.getters['rancher-ai-ui/chat/processingState'] = jest.fn(() => ({ phase: 'idle' }));
+  describe('function: sendMessage', () => {
+    const tools = {
+      name:  'rancher-ai-ui-tools',
+      tools: ['Suggestions', 'Navigate']
+    };
 
-      const toolsSelector = computed(() => ({
-        name:  'suggestions',
-        tools: ['Suggestions']
+    function mockOpenWs() {
+      return {
+        readyState: WebSocket.OPEN,
+        send:       jest.fn()
+      } as any;
+    }
+
+    it('should resolve UI tools at send time and include them in the payload', async() => {
+      mockGetToolsSelector.mockResolvedValue(tools);
+
+      mockComponent = mount(createTestComponent());
+      const { sendMessage } = mockComponent.vm;
+      const ws = mockOpenWs();
+
+      await sendMessage('Hello', ws);
+
+      expect(mockGetToolsSelector).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(ws.send.mock.calls[0][0])).toStrictEqual(expect.objectContaining({
+        prompt: 'Hello',
+        tools
       }));
+    });
 
-      mockComponent = mount(createTestComponent({ toolsSelector }));
+    it('should include UI tools after the tools ConfigMap is unloaded from the store', async() => {
+      mockGetToolsSelector.mockResolvedValue(tools);
+      mockStore.getters['management/byId'].mockReturnValue(undefined);
 
-      expect(mockComponent.vm).toBeDefined();
+      mockComponent = mount(createTestComponent());
+      const { sendMessage } = mockComponent.vm;
+      const ws = mockOpenWs();
+
+      await sendMessage('First', ws);
+      await sendMessage('Second', ws);
+
+      expect(mockGetToolsSelector).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(ws.send.mock.calls[1][0]).tools).toStrictEqual(tools);
+    });
+
+    it('should omit tools from the payload when UI tools are not available', async() => {
+      mockGetToolsSelector.mockResolvedValue(undefined);
+
+      mockComponent = mount(createTestComponent());
+      const { sendMessage } = mockComponent.vm;
+      const ws = mockOpenWs();
+
+      await sendMessage('Hello', ws);
+
+      expect(JSON.parse(ws.send.mock.calls[0][0])).not.toHaveProperty('tools');
+    });
+
+    it('should send the payload before adding the message to the store', async() => {
+      mockGetToolsSelector.mockResolvedValue(tools);
+
+      mockComponent = mount(createTestComponent());
+      const { sendMessage } = mockComponent.vm;
+      const ws = mockOpenWs();
+
+      await sendMessage('Hello', ws);
+
+      const addMessageCallOrder = mockStore.dispatch.mock.invocationCallOrder[
+        mockStore.dispatch.mock.calls.findIndex((call: any[]) => call[0] === 'rancher-ai-ui/chat/addMessage')
+      ];
+
+      expect(ws.send.mock.invocationCallOrder[0]).toBeLessThan(addMessageCallOrder);
+    });
+  });
+
+  describe('function: ensureWelcomeMessage', () => {
+    function setupWelcome() {
+      mockStore.getters['rancher-ai-ui/chat/messages'] = jest.fn(() => ({}));
+      mockStore.getters['rancher-ai-ui/chat/metadata'] = undefined;
+      mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => ({}));
+      mockStore.dispatch.mockImplementation(async(action: any) => (action === 'rancher-ai-ui/chat/addMessage' ? 'welcome-id' : undefined));
+    }
+
+    it('should fetch the suggestions with the resolved UI tools name', async() => {
+      setupWelcome();
+      mockGetToolsSelector.mockResolvedValue({
+        name:  'rancher-ai-ui-tools',
+        tools: ['Suggestions', 'Navigate']
+      });
+
+      const originalFetch = globalThis.fetch;
+      const mockFetch = jest.fn(async(url: string) => ({
+        ok:   true,
+        json: async() => (url.includes('/complete/ui-tools') ? [{ name: 'Suggestions' }] : {})
+      })) as any;
+
+      globalThis.fetch = mockFetch;
+
+      try {
+        mockComponent = mount(createTestComponent());
+        const { onmessage } = mockComponent.vm;
+
+        await onmessage({ data: 'init data' } as MessageEvent);
+
+        const uiToolsCall = mockFetch.mock.calls.find((call: any[]) => call[0].includes('/complete/ui-tools'));
+
+        expect(uiToolsCall).toBeDefined();
+        expect(JSON.parse(uiToolsCall[1].body).tools).toStrictEqual({
+          name:  'rancher-ai-ui-tools',
+          tools: [ToolName.Suggestions]
+        });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
 
     it('should early return when messages already exist', async() => {
@@ -1007,41 +1109,24 @@ describe('useChatMessageComposable', () => {
       );
 
       expect(addMessageCalls.length).toBe(0);
+      expect(mockGetToolsSelector).not.toHaveBeenCalled();
     });
 
-    it('should early return when toolsSelector is not available', async() => {
-      // Setup: no messages, no tools selector
-      mockStore.getters['rancher-ai-ui/chat/messages'] = jest.fn(() => ({}));
-      mockStore.getters['rancher-ai-ui/chat/metadata'] = undefined;
-      mockStore.dispatch.mockClear();
+    it('should complete the welcome message without suggestions when UI tools are not available', async() => {
+      setupWelcome();
+      const welcomeMessage = {} as any;
 
-      const toolsSelector = computed(() => null);
+      mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => welcomeMessage);
+      mockGetToolsSelector.mockResolvedValue(undefined);
 
-      mockComponent = mount(createTestComponent({ toolsSelector }));
+      mockComponent = mount(createTestComponent());
       const { onmessage } = mockComponent.vm;
 
-      // Trigger onmessage which will call ensureWelcomeMessage internally
-      const dataEvent = { data: 'init data' } as MessageEvent;
+      await onmessage({ data: 'init data' } as MessageEvent);
 
-      await onmessage(dataEvent);
-
-      // VERIFY: When toolsSelector is null, ensureWelcomeMessage completes early
-      expect(mockStore.dispatch).toHaveBeenCalledWith(
-        'rancher-ai-ui/chat/addMessage',
-        expect.any(Object)
-      );
-    });
-
-    it('should handle fetchUIToolsCalls error gracefully', async() => {
-      // Setup: no messages, has tools selector but fetch fails
-      mockStore.getters['rancher-ai-ui/chat/messages'] = jest.fn(() => ({}));
-
-      const toolsSelector = computed(() => ({ name: 'suggestions' }));
-
-      mockComponent = mount(createTestComponent({ toolsSelector }));
-
-      // Should not throw even if fetch fails
-      expect(mockComponent.vm).toBeDefined();
+      expect(mockGetToolsSelector).toHaveBeenCalled();
+      expect(welcomeMessage.completed).toBe(true);
+      expect(welcomeMessage.tools).toBeUndefined();
     });
   });
 
