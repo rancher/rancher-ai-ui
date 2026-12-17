@@ -1010,4 +1010,65 @@ describe('UI Tools', () => {
       cy.deleteRancherResource('v1', 'pods', `${ testPod.metadata.namespace }/${ testPod.metadata.name }`, false);
     });
   });
+
+  describe('Request payload', () => {
+    const TOOLS_CONFIG_MAP_ID = 'cattle-ai-agent-system/rancher-ai-ui';
+
+    before(() => {
+      cy.login();
+      cy.installUIToolsDefinition();
+      cy.cleanChatHistory();
+    });
+
+    beforeEach(() => {
+      cy.login();
+      cy.clearLLMResponses();
+
+      HomePagePo.goTo();
+
+      chat.open();
+
+      chat.getMessage(1).isCompleted();
+    });
+
+    it('it should include the UI tools in the request payload after the tools ConfigMap is unloaded from the store', () => {
+      // Navigate across Rancher pages and unload the tools ConfigMap, as the store garbage collector does
+      cy.window().then((win: any) => win.$globalApp.$router.push('/c/_/manager/provisioning.cattle.io.cluster'));
+      cy.window().then((win: any) => win.$globalApp.$router.push('/home'));
+      cy.window().then((win: any) => win.$globalApp.$store.dispatch('management/forgetType', 'configmap'));
+      cy.window().its('$globalApp.$store').then((store: any) => {
+        expect(store.getters['management/byId']('configmap', TOOLS_CONFIG_MAP_ID)).to.equal(undefined);
+      });
+
+      cy.window().then((win: any) => {
+        cy.spy(win.$globalApp.$store.getters['rancher-ai-ui/connection/ws'], 'send').as('wsSend');
+      });
+
+      cy.enqueueLLMResponse({ text: ['Payload', ' received.'] });
+
+      chat.sendMessage('Check the UI tools payload');
+
+      chat.getMessage(2).containsText('Check the UI tools payload');
+      chat.getMessage(3).isCompleted();
+
+      cy.get('@wsSend').should('have.been.called').then((spy: any) => {
+        const payload = spy.getCalls()
+          .map((call: any) => JSON.parse(call.args[0]))
+          .find((p: any) => p.prompt === 'Check the UI tools payload');
+
+        expect(payload, 'user message payload').to.not.equal(undefined);
+        expect(payload.tools?.name).to.equal('rancher-ai-ui');
+        expect(payload.tools?.tools).to.include('suggestions');
+      });
+    });
+
+    afterEach(() => {
+      cy.clearLLMResponses();
+    });
+
+    after(() => {
+      cy.cleanChatHistory();
+      cy.uninstallUIToolsDefinition();
+    });
+  });
 });
