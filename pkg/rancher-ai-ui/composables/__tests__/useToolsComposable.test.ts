@@ -170,6 +170,19 @@ describe('useToolsComposable', () => {
       expect(await mounted.composable.getToolsSelector()).toBeUndefined();
     });
 
+    it('should return undefined when a tools definition Create action is pending', async() => {
+      // ConfigMap does not exist yet: a Create action is required
+      mockStore.dispatch.mockRejectedValueOnce(new Error('not found'));
+
+      const mounted = await mountComposable();
+
+      wrapper = mounted.wrapper;
+      mockStore.dispatch.mockResolvedValue(buildConfigMap());
+
+      expect(mounted.composable.toolsRequiredAction.value).toBe(ToolsDefinitionActionType.Create);
+      expect(await mounted.composable.getToolsSelector()).toBeUndefined();
+    });
+
     it('should return undefined when no tools are defined', async() => {
       mockStore.dispatch.mockResolvedValue(buildConfigMap(mockToolsConfigData.config, []));
 
@@ -191,7 +204,8 @@ describe('useToolsComposable', () => {
       wrapper = mounted.wrapper;
       configMap.data.config = '{ invalid json';
 
-      expect(await mounted.composable.getToolsSelector()).toBeUndefined();
+      await expect(mounted.composable.getToolsSelector()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith('Failed to parse UI Tools Config ConfigMap data:', expect.any(Object));
     });
 
     it('should return undefined and warn when the ConfigMap fetch fails', async() => {
@@ -223,6 +237,22 @@ describe('useToolsComposable', () => {
       expect(configMap.save).toHaveBeenCalled();
       expect(JSON.parse(configMap.data.config).tools.map((t: any) => t.name)).toStrictEqual(['show-yaml', 'future-tool', 'suggestions']);
       expect(mounted.composable.toolsRequiredAction.value).toBe(ToolsDefinitionActionType.None);
+    });
+
+    it('should report an unsuccessful Update when the ConfigMap cannot be fetched on demand', async() => {
+      mockStore.dispatch.mockResolvedValue(buildConfigMap(mockToolsConfigData.config, []));
+
+      const mounted = await mountComposable();
+
+      wrapper = mounted.wrapper;
+      mockStore.dispatch.mockRejectedValue(new Error('network error'));
+
+      const result = await mounted.composable.publishToolsDefinition();
+
+      expect(mockStore.getters['management/byId']).not.toHaveBeenCalled();
+      expect(result.action).toBe(ToolsDefinitionActionType.Update);
+      expect(result.success).toBe(false);
+      expect(mounted.composable.toolsRequiredAction.value).toBe(ToolsDefinitionActionType.Update);
     });
   });
 });
