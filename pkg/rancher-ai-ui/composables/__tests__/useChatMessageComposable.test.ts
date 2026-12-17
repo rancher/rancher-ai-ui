@@ -1,7 +1,7 @@
 import {
   describe, it, expect, beforeEach, afterEach, jest
 } from '@jest/globals';
-import { computed, defineComponent } from 'vue';
+import { computed, defineComponent, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { MessageStopType, PlanningStopType, Role, Tag } from '../../types';
 import { useChatMessageComposable } from '../useChatMessageComposable';
@@ -1039,6 +1039,56 @@ describe('useChatMessageComposable', () => {
       ];
 
       expect(ws.send.mock.invocationCallOrder[0]).toBeLessThan(addMessageCallOrder);
+    });
+
+    it('should capture the selected context and agent before resolving UI tools', async() => {
+      let resolveTools: any;
+
+      mockGetToolsSelector.mockReturnValue(new Promise((resolve) => {
+        resolveTools = resolve;
+      }));
+
+      const agentNameRef = ref('agent-1');
+      const agents = computed(() => [{ name: 'agent-1' }, { name: 'agent-2' }]);
+
+      mockComponent = mount(createTestComponent({
+        agentName: agentNameRef,
+        agents
+      }));
+      const { sendMessage, selectContext } = mockComponent.vm;
+      const ws = mockOpenWs();
+
+      selectContext([{
+        tag:   'pod',
+        value: 'pod-1'
+      }]);
+
+      const pending = sendMessage('Hello', ws);
+
+      // Change reactive state while the tools ConfigMap fetch is still pending
+      selectContext([{
+        tag:   'pod',
+        value: 'pod-2'
+      }]);
+      agentNameRef.value = 'agent-2';
+
+      resolveTools(tools);
+      await pending;
+
+      const payload = JSON.parse(ws.send.mock.calls[0][0]);
+
+      expect(payload.agent).toBe('agent-1');
+      expect(payload.context).toStrictEqual({ pod: 'pod-1' });
+      expect(payload.tools).toStrictEqual(tools);
+      expect(mockStore.dispatch).toHaveBeenCalledWith('rancher-ai-ui/chat/addMessage', expect.objectContaining({
+        message: expect.objectContaining({
+          agentMetadata:  { agent: { name: 'agent-1' } },
+          contextContent: [{
+            tag:   'pod',
+            value: 'pod-1'
+          }]
+        })
+      }));
     });
   });
 
