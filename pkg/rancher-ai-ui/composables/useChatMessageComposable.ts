@@ -533,8 +533,6 @@ export function useChatMessageComposable(
     const ws = event.target as WebSocket;
     const data = event.data;
 
-    console.log('Received message:', data);
-
     if (!isChatInitialized.value) {
       try {
         processChatErrors(data);
