@@ -51,6 +51,18 @@ describe('AI Assistant Configuration with group permissions', () => {
         globalRoleName: 'user',
         userName:       userId
       });
+
+      // Access to the local cluster only: the AI agent namespace is not in a project, so no permission on it comes from here
+      cy.createRancherResource('v1', 'management.cattle.io.clusterroletemplatebindings', {
+        type:             'management.cattle.io.clusterroletemplatebinding',
+        metadata:         {
+          namespace:    'local',
+          generateName: 'crtb-'
+        },
+        clusterName:      'local',
+        roleTemplateName: 'cluster-member',
+        userName:         userId
+      });
     });
 
     // The AI settings permissions are granted only through the group of all authenticated users
@@ -71,6 +83,11 @@ describe('AI Assistant Configuration with group permissions', () => {
 
   beforeEach(() => {
     cy.login(username, password);
+    // Skip the release welcome dialog shown to new users
+    cy.setUserPreference({
+      'read-whatsnew': '"v99.0.0"',
+      'seen-whatsnew': '"v99.0.0"'
+    }, true);
 
     settingsPage.goTo();
     settingsPage.waitForPage();
