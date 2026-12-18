@@ -1205,8 +1205,9 @@ describe('Chat', () => {
 
       cy.clearLLMResponses();
 
-      // Send multiple messages to expand the chat
-      for (let i = 0; i < 2; i++) {
+      // Send multiple messages to expand the chat enough that the last message stays below the
+      // viewport even after the planning message collapses
+      for (let i = 0; i < 4; i++) {
         cy.enqueueLLMResponse({ text: `Processing request ${ i + 1 }` });
 
         chat.sendMessage(`Request ${ i + 1 }`);
