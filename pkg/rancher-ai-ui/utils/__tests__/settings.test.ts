@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+// @ts-expect-error FIXME: no type declarations for js-yaml
 import jsyaml from 'js-yaml';
 import IntlMessageFormat from 'intl-messageformat';
 import { Settings } from '../../pages/settings/types';
@@ -59,7 +60,7 @@ describe('validateSettings', () => {
 
     // Formats the messages as the shell i18n store does.
     const translate = (key: string, args?: Record<string, any>) => {
-      const message = key.split('.').reduce((obj, part) => obj?.[part], translations);
+      const message = key.split('.').reduce((obj, part) => obj?.[part], translations) as unknown as string;
 
       return new IntlMessageFormat(message, 'en-us', undefined, { ignoreTag: true }).format(args) as string;
     };
