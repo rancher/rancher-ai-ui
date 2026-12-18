@@ -103,7 +103,13 @@ export function useChatMessageComposable(
 
   const messageBox = computed(() => store.getters['rancher-ai-ui/chat/messageBox'](chatId));
   const messages = computed(() => Object.values(store.getters['rancher-ai-ui/chat/messages'](chatId)) as Message[]);
+  const processingState = computed(() => store.getters['rancher-ai-ui/chat/processingState'](chatId));
   const pendingResponse = computed(() => {
+    // The response is paused while the user answers a request (e.g. an OAuth2 authentication): it can't be stopped
+    if (processingState.value?.phase === MessagePhase.AwaitingConfirmation) {
+      return null;
+    }
+
     // Find the last user message index, iterating from end
     let lastUserMessageIndex = -1;
 
@@ -135,7 +141,6 @@ export function useChatMessageComposable(
 
   const error = computed(() => store.getters['rancher-ai-ui/chat/error'](chatId));
 
-  const processingState = computed(() => store.getters['rancher-ai-ui/chat/processingState'](chatId));
   const planningState = computed<MessagePlanning | null>(() => store.getters['rancher-ai-ui/chat/planningState'](chatId));
 
   const pendingPlanning = computed(() => {
@@ -392,7 +397,7 @@ export function useChatMessageComposable(
     }
   }
 
-  async function ensureAgentMcpAuthenticationRequest(ws: WebSocket, agents: Agent[], metadata: McpAuthenticationRequest, pendingMessage: Message | null) {
+  async function ensureAgentMcpAuthenticationRequest(ws: WebSocket, agents: Agent[], metadata: McpAuthenticationRequest) {
     const agent = agents.find((a) => a.name === metadata?.agent);
 
     if (agent) {
@@ -407,8 +412,8 @@ export function useChatMessageComposable(
           action: () => {
             AuthenticationHandler.createOauth2AuthenticationRequest(
               metadata,
-              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Continue, MessagePhase.ResumingAgent, pendingMessage),
-              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle, pendingMessage)
+              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Continue, MessagePhase.ResumingAgent),
+              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle)
             );
 
             return {
@@ -422,7 +427,7 @@ export function useChatMessageComposable(
           label:  t('ai.message.system.agentTokenRefresh.actions.dismiss'),
           type:   ActionType.Button,
           action: () => {
-            resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle, pendingMessage);
+            resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle);
 
             return {
               label:   t('ai.message.system.agentTokenRefresh.results.dismiss', {}, true),
@@ -445,13 +450,8 @@ export function useChatMessageComposable(
     }
   }
 
-  function resolveOauth2Authentication(ws: WebSocket, response: McpAuthenticationResponse, nextPhase: MessagePhase, pendingMessage: Message | null) {
+  function resolveOauth2Authentication(ws: WebSocket, response: McpAuthenticationResponse, nextPhase: MessagePhase) {
     wsSend(ws, response);
-
-    // Once authenticated, the agent resumes its run in the message that requested the authentication
-    if (pendingMessage && response === McpAuthenticationResponse.Continue) {
-      pendingMessage.completed = false;
-    }
 
     setProcessingState({ phase: nextPhase });
   }
@@ -712,20 +712,12 @@ export function useChatMessageComposable(
           };
         }
 
-        // The response requesting the authentication, if still open: it is no longer pending while waiting for the user
-        const pendingMessage = currentMsg.value.completed === false ? currentMsg.value : null;
-
-        await ensureAgentMcpAuthenticationRequest(ws, agents.value, metadata, pendingMessage);
+        await ensureAgentMcpAuthenticationRequest(ws, agents.value, metadata);
 
         setProcessingState({
           phase: MessagePhase.AwaitingConfirmation,
           label: t('ai.processing.label.authenticationRequired')
         });
-
-        if (pendingMessage) {
-          pendingMessage.thinking = false;
-          pendingMessage.completed = true;
-        }
 
         break;
       }
