@@ -573,3 +573,5 @@ export const enum InstallStepStatus {
   Done = 'done',
   Error = 'error',
 }
+
+export type Translate = (key: string, args?: Record<string, unknown>, raw?: boolean) => string;
