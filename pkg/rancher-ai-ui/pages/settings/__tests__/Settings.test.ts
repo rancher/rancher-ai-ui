@@ -668,7 +668,7 @@ describe('Settings.vue', () => {
 
       expect(configMap.save).not.toHaveBeenCalled();
       expect(secret.save).toHaveBeenCalledTimes(1);
-      expect(secret.data.OPENAI_API_KEY).toBe(btoa('my-key'));
+      expect((secret.data as Record<string, string>).OPENAI_API_KEY).toBe(btoa('my-key'));
     });
 
     it.each([
