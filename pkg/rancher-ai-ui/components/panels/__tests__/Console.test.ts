@@ -71,3 +71,27 @@ describe('Console.vue - token usage', () => {
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
   });
 });
+
+describe('Console.vue - send button', () => {
+  const mountWithButtons = (props: Record<string, unknown> = {}) => shallowMount(Console, {
+    props,
+    global: { stubs: { RcButton: { template: '<button v-bind="$attrs"><slot /></button>' } } }
+  });
+
+  it('should render the play icon in the Send button', () => {
+    const sendButton = mountWithButtons().find('[data-testid="rancher-ai-ui-chat-console-send-message"]');
+
+    expect(sendButton.exists()).toBe(true);
+    expect(sendButton.find('i.icon-play').exists()).toBe(true);
+    expect(sendButton.find('i.icon-send').exists()).toBe(false);
+  });
+
+  it('should keep the stop icon in the Stop button while a response is pending', () => {
+    const wrapper = mountWithButtons({ pendingResponse: { id: 'msg-1' } });
+    const stopButton = wrapper.find('[data-testid="rancher-ai-ui-chat-console-stop-message"]');
+
+    expect(wrapper.find('[data-testid="rancher-ai-ui-chat-console-send-message"]').exists()).toBe(false);
+    expect(stopButton.find('i.icon-play').exists()).toBe(false);
+    expect(stopButton.find('i').classes()).toEqual(expect.arrayContaining(['icon']));
+  });
+});
