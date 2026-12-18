@@ -1,4 +1,9 @@
-import { splitSettings, validateSettings } from '../settings';
+import fs from 'fs';
+import path from 'path';
+import jsyaml from 'js-yaml';
+import IntlMessageFormat from 'intl-messageformat';
+import { Settings } from '../../pages/settings/types';
+import { CONFIG_MAP_SETTINGS, splitSettings, validateSettings } from '../settings';
 
 const t = jest.fn((key: string, args?: Record<string, any>) => ({
   key,
@@ -47,9 +52,82 @@ describe('validateSettings', () => {
       provider,
     });
   });
+
+  describe('with the en-us translations', () => {
+    const translationsPath = path.resolve(__dirname, '../../l10n/en-us.yaml'); // eslint-disable-line no-undef
+    const translations = jsyaml.load(fs.readFileSync(translationsPath, 'utf8')) as Record<string, any>;
+
+    // Formats the messages as the shell i18n store does.
+    const translate = (key: string, args?: Record<string, any>) => {
+      const message = key.split('.').reduce((obj, part) => obj?.[part], translations);
+
+      return new IntlMessageFormat(message, 'en-us', undefined, { ignoreTag: true }).format(args) as string;
+    };
+
+    it.each([
+      ['openai', { OPENAI_MODEL: 'gpt-4' }, "OPENAI_API_KEY and OPENAI_MODEL are required when ACTIVE_LLM is 'openai'"],
+      ['bedrock', {
+        AWS_REGION:    'us-east-1',
+        BEDROCK_MODEL: 'model'
+      }, "AWS_BEARER_TOKEN_BEDROCK is required when ACTIVE_LLM is 'bedrock'"],
+    ])('renders the missing fields message with the %s provider', (provider, settings, expected) => {
+      expect(validateSettings(translate, {
+        ACTIVE_LLM: provider,
+        ...settings
+      })).toBe(expected);
+    });
+
+    it('renders the invalid provider message with the provider', () => {
+      expect(validateSettings(translate, { ACTIVE_LLM: 'Foo' })).toBe('ACTIVE_LLM must be one of: bedrock, gemini, generic-openai, ollama, openai. Got: Foo');
+    });
+  });
 });
 
 describe('splitSettings', () => {
+  const CONFIG_MAP_KEYS = [
+    Settings.ACTIVE_CHATBOT,
+    Settings.OLLAMA_MODEL,
+    Settings.GEMINI_MODEL,
+    Settings.OPENAI_MODEL,
+    Settings.BEDROCK_MODEL,
+    Settings.GENERIC_OPENAI_MODEL,
+    Settings.PLAN_ENABLED,
+    Settings.PLAN_APPROVAL_ENABLED,
+  ];
+
+  const SECRET_KEYS = [
+    Settings.GOOGLE_API_KEY,
+    Settings.LANGFUSE_HOST,
+    Settings.LANGFUSE_PUBLIC_KEY,
+    Settings.LANGFUSE_SECRET_KEY,
+    Settings.OLLAMA_URL,
+    Settings.OPENAI_THIRD_PARTY_URL,
+    Settings.OPENAI_API_KEY,
+    Settings.AWS_REGION,
+    Settings.AWS_BEARER_TOKEN_BEDROCK,
+    Settings.GENERIC_OPENAI_URL,
+    Settings.GENERIC_OPENAI_API_KEY,
+  ];
+
+  it('assigns a destination to every setting', () => {
+    expect([...CONFIG_MAP_KEYS, ...SECRET_KEYS].sort()).toStrictEqual(Object.values(Settings).sort());
+    expect([...CONFIG_MAP_SETTINGS].sort()).toStrictEqual([...CONFIG_MAP_KEYS].sort());
+  });
+
+  it.each(CONFIG_MAP_KEYS)('stores %s in the ConfigMap', (key) => {
+    expect(splitSettings({ [key]: 'value' })).toStrictEqual({
+      configMapData: { [key]: 'value' },
+      secretData:    {},
+    });
+  });
+
+  it.each(SECRET_KEYS)('stores %s in the Secret', (key) => {
+    expect(splitSettings({ [key]: 'value' })).toStrictEqual({
+      configMapData: {},
+      secretData:    { [key]: 'value' },
+    });
+  });
+
   it('splits settings between ConfigMap and Secret', () => {
     expect(splitSettings({
       ACTIVE_LLM:     'openai',

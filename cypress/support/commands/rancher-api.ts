@@ -4,11 +4,11 @@ import { rancherApiUrl } from '../utils/rancher-url';
 /**
  * Redefines the default login command to use the Rancher login page for POST request payload compatibility,
  * tolerating Rancher version differences in the login request.
+ *
+ * @param username The user to log in as (default: the `username` env variable)
+ * @param password The user's password (default: the `password` env variable)
  */
-Cypress.Commands.add('login', () => {
-  const username = Cypress.env('username');
-  const password = Cypress.env('password');
-
+Cypress.Commands.add('login', (username = Cypress.env('username'), password = Cypress.env('password')) => {
   cy.session(['compat', username, password], () => {
     const loginPage = new LoginPagePo();
 
