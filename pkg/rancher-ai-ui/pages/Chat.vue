@@ -318,7 +318,6 @@ async function ensureReconnectionAndLoadChat(chatId: string | null) {
     loadMessages(chatId ? await fetchMessages(chatId) : []);
     nextTick(() => {
       resetChatMetadata({ chatId });
-      connect(chatId);
     });
   };
 
