@@ -21,6 +21,8 @@ import { CONFIG_MAP, SECRET, WORKLOAD_TYPES } from '@shell/config/types';
 import { SECRET_TYPES } from '@shell/config/secret';
 import { useI18n } from '@shell/composables/useI18n';
 import { base64Decode, base64Encode } from '@shell/utils/crypto';
+import { stringify as stringifyError } from '@shell/utils/error';
+import { splitSettings, validateSettings } from '../../utils/settings';
 import Banner from '@components/Banner/Banner.vue';
 import AsyncButton, { AsyncButtonCallback } from '@shell/components/AsyncButton.vue';
 import Loading from '@shell/components/Loading.vue';
@@ -54,7 +56,7 @@ const { t } = useI18n(store);
 // const shellApi = useShell();
 
 // TODO: All settings will be fetched through the API in the future.
-const { fetchSettings, saveSettings } = useAIAgentApiComposable();
+const { fetchSettings } = useAIAgentApiComposable();
 
 const {
   isAgentNotInstalled, isInstalling, canOpenChatAndInstall, markConfigApplied, loadAiAgentApp, openChatAndInstall
@@ -299,7 +301,7 @@ function updateModelOptions(models: ModelOption[]) {
  */
 async function saveAgentSettings() {
   const formDataToSave = {} as SettingsFormData;
-  const formDataObject = aiAgentSettings.value as SettingsFormData;
+  const formDataObject = (aiAgentSettings.value || {}) as SettingsFormData;
 
   for (const key of Object.values(Settings) as Array<keyof SettingsFormData>) {
     const value = formDataObject[key];
@@ -307,7 +309,96 @@ async function saveAgentSettings() {
     formDataToSave[key] = value || '';
   }
 
-  await saveSettings(formDataToSave);
+  const validationError = validateSettings(t, formDataToSave);
+
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  const { configMapData, secretData } = splitSettings(formDataToSave);
+
+  // Fetch both resources and check that they can be updated before writing anything, so a missing,
+  // unreadable or read-only resource doesn't leave a partial update.
+  const configMap = await fetchAgentSettingsResource(CONFIG_MAP, AGENT_CONFIG_CONFIG_MAP_NAME);
+  const secret = await fetchAgentSettingsResource(SECRET, AGENT_CONFIG_SECRET_NAME);
+
+  // The Secret is written first, as the rancher-ai-agent did.
+  const changedResources = [
+    applyAgentSettingsResourceUpdates(secret, secretData, base64Encode),
+    applyAgentSettingsResourceUpdates(configMap, configMapData, (value) => value),
+  ].filter((resource) => !!resource);
+
+  const readOnlyResource = changedResources.find((resource) => !resource.canUpdate);
+
+  if (readOnlyResource) {
+    throw new Error(t('aiConfig.form.save.forbidden', {
+      kind:      readOnlyResource.type,
+      name:      readOnlyResource.metadata?.name,
+      namespace: AGENT_NAMESPACE
+    }, true));
+  }
+
+  for (const resource of changedResources) {
+    try {
+      await resource.save();
+    } catch (err) {
+      throw new Error(stringifyError(err));
+    }
+  }
+}
+
+/**
+ * Fetches a fresh, editable copy of the given ConfigMap/Secret in the AI agent namespace.
+ */
+async function fetchAgentSettingsResource(type: string, name: string) {
+  const notFoundError = new Error(t('aiConfig.form.save.notFound', {
+    kind:      type,
+    name,
+    namespace: AGENT_NAMESPACE
+  }, true));
+
+  let resource;
+
+  try {
+    resource = await store.dispatch('management/find', {
+      type,
+      id:  `${ AGENT_NAMESPACE }/${ name }`,
+      opt: { force: true }
+    });
+  } catch (err: any) {
+    throw err?._status === 404 ? notFoundError : new Error(stringifyError(err));
+  }
+
+  if (!resource) {
+    throw notFoundError;
+  }
+
+  return store.dispatch('management/clone', { resource });
+}
+
+/**
+ * Applies the updates to the keys already defined in the given ConfigMap/Secret, matching the rancher-ai-agent chart contract.
+ *
+ * @returns The resource when any of its values changed, otherwise null.
+ */
+function applyAgentSettingsResourceUpdates(resource: any, updates: Record<string, string>, encode: (value: string) => string) { // eslint-disable-line no-unused-vars
+  const data = { ...(resource.data || {}) };
+  let changed = false;
+
+  for (const [key, value] of Object.entries(updates)) {
+    if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== encode(value)) {
+      data[key] = encode(value);
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return null;
+  }
+
+  resource.data = data;
+
+  return resource;
 }
 
 /**
@@ -809,7 +900,7 @@ onMounted(() => {
         >
           <AIAgentSettings
             :value="aiAgentSettings"
-            :read-only="!permissions?.create.canCreateSecrets"
+            :read-only="!permissions?.create.canCreateSecrets || !permissions?.create.canCreateConfigMaps"
             @update:value="updateAiAgentSettings"
             @update:models="updateModelOptions"
             @update:validation-error="hasAiAgentSettingsValidationErrors = $event"
@@ -869,6 +960,7 @@ onMounted(() => {
           class="m-0"
           color="error"
           :label="apiError"
+          data-testid="rancher-ai-ui-settings-save-error"
         />
 
         <div class="form-footer">
