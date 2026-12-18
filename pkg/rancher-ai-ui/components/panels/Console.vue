@@ -346,7 +346,7 @@ onMounted(() => {
             @click="sendContent"
             @keydown.enter="sendContent"
           >
-            <i class="icon icon-lg icon-send" />
+            <i class="icon icon-lg icon-play" />
           </RcButton>
         </div>
       </div>
