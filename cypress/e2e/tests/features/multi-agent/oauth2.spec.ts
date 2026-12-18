@@ -389,7 +389,7 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
     const authRequestMessage = chat.getMessage(4);
 
-    authRequestMessage.containsText('The tool you have selected requires authentication');
+    authRequestMessage.containsTextValue('The tool you have selected requires authentication');
 
     chat.messagesPanel().processingState('Awaiting authentication').should('be.visible');
 
@@ -408,7 +408,7 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
     const authRequestMessage = chat.getMessage(4);
 
-    authRequestMessage.containsText('The tool you have selected requires authentication');
+    authRequestMessage.containsTextValue('The tool you have selected requires authentication');
 
     chat.console().stopButton().should('not.exist');
 
