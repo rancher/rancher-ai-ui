@@ -170,4 +170,35 @@ describe('Feature: message-actions', () => {
 
     cy.get('[data-testid="rancher-ai-ui-chat-container"]').screenshot('message-actions-test-8-copy-external-tool-only');
   });
+
+  it('Test 9: Copy AI response keeps external tool args that look like tags', () => {
+    const payload = JSON.stringify({
+      type: 'external',
+      name: 'externalTool',
+      args: { command: 'kubectl get pods -n <ns> -o <none>' }
+    });
+
+    cy.window().then((win) => {
+      cy.stub(win.navigator.clipboard, 'writeText').as('clipboardWrite').resolves();
+    });
+
+    cy.enqueueLLMResponse({ text: ['Running the <b>command</b>.', `<confirmation-response>${ payload }</confirmation-response>`] });
+    chat.sendMessage('Run the external tool with placeholders');
+
+    const confirmationRequestMessage = chat.getMessage(3);
+
+    confirmationRequestMessage.self().should('contain.text', 'Calling tool: externalTool');
+    confirmationRequestMessage.cancelButton().click();
+    confirmationRequestMessage.isCanceled();
+
+    confirmationRequestMessage.copyButton().click();
+
+    cy.get('@clipboardWrite').should('have.been.calledWith', [
+      'Running the command.',
+      '',
+      'Calling tool: externalTool',
+      'With args:',
+      'command: kubectl get pods -n <ns> -o <none>',
+    ].join('\n'));
+  });
 });
