@@ -344,6 +344,7 @@ onBeforeUnmount(() => {
 <style lang='scss' scoped>
 .chat-messages {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 24px 12px 16px 12px;
   display: flex;

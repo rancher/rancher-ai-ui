@@ -9,12 +9,14 @@ import {
 } from '../../types';
 import { ToolName } from '../tools/types';
 import { extractMessageText } from '../../utils/label';
+import { getExternalToolComponent, getSafeExtensionManager } from '../../utils/tools';
 import Tools from '../tools/index.vue';
 import ResourceButtons from './resource-buttons/index.vue';
 import RouteButtons from './route-buttons/index.vue';
 import Tool from '../tools/Tool.vue';
 import SourceLinks from '../tools/components/SourceLinks.vue';
 import Confirmation from './Confirmation.vue';
+import MessageWidgets from './MessageWidgets.vue';
 import ContextTag from '../context/ContextTag.vue';
 import UserAvatar from './avatar/UserAvatar.vue';
 import SystemAvatar from './avatar/SystemAvatar.vue';
@@ -24,6 +26,7 @@ import { useInputComposable } from '../../composables/useInputComposable';
 
 const store = useStore();
 const { t } = useI18n(store);
+const extensionManager = getSafeExtensionManager();
 
 const props = defineProps({
   message: {
@@ -83,6 +86,22 @@ function handleShowCompleteMessage() {
   }));
 }
 
+const widgetTools = computed(() => (props.message.tools || []).filter((tool) => tool.toolName === ToolName.ShowWidgets));
+
+const externalTools = computed(() => (props.message.tools || [])
+  .map((tool, index) => ({
+    key:       `${ tool.toolName }-${ index }`,
+    tool,
+    component: getExternalToolComponent(extensionManager, tool.toolName),
+  }))
+  .filter((entry) => !!entry.component));
+
+const excludedToolNames = computed(() => [
+  ToolName.SelectOption,
+  ToolName.Suggestions,
+  ...externalTools.value.map((entry) => entry.tool.toolName),
+]);
+
 function handleShowThinking() {
   const showThinking = !props.message.showThinking;
 
@@ -94,7 +113,17 @@ function handleShowThinking() {
 
 function handleToolAction(event: ToolActionEvent) {
   if (event.type === ToolActionEventType.Select) {
-    emit('send:message', event.value);
+    if (event.autoConfirm || event.agent || event.summary) {
+      emit('send:message', {
+        role:           RoleEnum.User,
+        messageContent: event.value,
+        summaryContent: event.summary,
+        autoConfirm:    event.autoConfirm,
+        agent:          event.agent,
+      });
+    } else {
+      emit('send:message', event.value);
+    }
   } else if (event.type === ToolActionEventType.Edit) {
     handleEditBeforeSending(event.value);
   }
@@ -199,16 +228,32 @@ function handleToolAction(event: ToolActionEvent) {
               'chat-msg-user-expanded': !!props.message.summaryContent && props.message.showCompleteMessage
             }"
           />
+          <MessageWidgets
+            v-if="widgetTools.length"
+            :tools="widgetTools"
+          />
+          <div
+            v-if="externalTools.length"
+            class="message-external-tools"
+            data-testid="rancher-ai-ui-chat-message-external-tools"
+          >
+            <component
+              :is="entry.component"
+              v-for="entry in externalTools"
+              :key="entry.key"
+              :tool="entry.tool"
+              :message="props.message"
+              :disabled="props.disabled"
+              @action="handleToolAction"
+            />
+          </div>
         </div>
         <template v-if="!props.message.confirmation">
           <Tools
             :key="props.message.tools?.length"
             class="mmt-2"
             :message="props.message"
-            :exclude="[
-              ToolName.SelectOption,
-              ToolName.Suggestions,
-            ]"
+            :exclude="excludedToolNames"
             :disabled="props.disabled"
           />
           <Tool
@@ -312,10 +357,15 @@ function handleToolAction(event: ToolActionEvent) {
 .chat-message {
   display: flex;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .chat-msg-content {
   margin-right: 40px;
+  min-width: 0;
+  max-width: calc(100% - 40px);
+  flex: 1;
 }
 
 .chat-message-user {
@@ -327,6 +377,7 @@ function handleToolAction(event: ToolActionEvent) {
     align-items: flex-end;
     margin: 0;
     margin-left: 40px;
+    flex: initial;
   }
 
   .chat-msg-text {
@@ -345,6 +396,8 @@ function handleToolAction(event: ToolActionEvent) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 
   /* Hide actions by default, show on hover */
   &:hover .chat-msg-bubble-actions {
@@ -380,6 +433,18 @@ function handleToolAction(event: ToolActionEvent) {
   word-break: break-word;
   white-space: pre-line;
   list-style-position: inside;
+}
+
+.message-external-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  margin-top: 8px;
+  white-space: normal;
 }
 
 .chat-msg-text {

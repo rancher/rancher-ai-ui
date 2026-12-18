@@ -5,7 +5,7 @@ import { CONFIG_MAP } from '@shell/config/types';
 import { AGENT_NAMESPACE, RANCHER_AI_UI_LABELS, TOOLS_CONFIG_NAME } from '../product';
 import { warn } from '../utils/log';
 import { getRancherVersion, uiVersion } from '../utils/version';
-import { compareSpecConfig, compareSpecTools, hasChanges } from '../utils/tools';
+import { compareSpecConfig, compareSpecTools, hasChanges, isCustomTool } from '../utils/tools';
 import toolsConfigData from '../ui-tools.json';
 import {
   UITool, UIToolsConfig, UIToolsConfigs, ToolsDefinitionActionType,
@@ -54,7 +54,7 @@ export function useToolsComposable() {
     return {
       name:  TOOLS_CONFIG_NAME,
       tools: configs.tools
-        .filter((tool: UITool) => !tool.metadata[RANCHER_VERSION_KEY] || semver.satisfies(getRancherVersion(), tool.metadata[RANCHER_VERSION_KEY]))
+        .filter((tool: UITool) => !tool.metadata?.[RANCHER_VERSION_KEY] || semver.satisfies(getRancherVersion(), tool.metadata[RANCHER_VERSION_KEY]))
         .map((tool: UITool) => tool.name)
     };
   });
@@ -191,8 +191,11 @@ export function useToolsComposable() {
     const providedToolsByName = Object.fromEntries(toolsConfigData.tools.map((t) => [t.name, t]));
 
     for (const tool of currentTools) {
-      if (!providedToolsByName[tool.name]) {
-        // Track removed tools
+      if (isCustomTool(tool)) {
+        // Preserve custom agent UI tools imported into the cluster
+        newTools.push(tool);
+      } else if (!providedToolsByName[tool.name]) {
+        // Track removed built-in tools
         removedTools.push(tool.name);
       }
     }

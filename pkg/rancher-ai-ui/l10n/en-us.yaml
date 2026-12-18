@@ -187,6 +187,21 @@ ai:
     actions:
       stop: Stop message
       send: Send message
+      speech:
+        start: Start voice input
+        stop: Stop voice input
+    addContext:
+      label: Add context
+      snapshot: Take a snapshot of the UI
+      uploadFile: Upload file
+      clipboard: Copy from clipboard
+    speech:
+      errors:
+        notAllowed: Microphone access was denied. Allow microphone access in your browser to use voice input.
+        noSpeech: No speech was detected. Please try again.
+        network: Voice input failed because of a network error. Please try again.
+        audioCapture: No microphone was found. Make sure a microphone is connected and configured.
+        generic: Voice input failed. Please try again.
     tokenUsage:
       title: Overall Usage
       label: 'Tokens used:'
@@ -216,6 +231,18 @@ ai:
     resources:
       cluster: Cluster
       namespace: Namespace
+  snapshot:
+    label: Snapshot
+    hint: 'Click an area of the page to share it with Liz. Use the Up/Down arrow keys to widen or narrow the selection, Enter to confirm and Escape to cancel.'
+  upload:
+    clipboard:
+      label: Clipboard
+    errors:
+      tooLarge: The content is too large to be added as context. The maximum size is 100 KB.
+      binary: Only text files can be added as context.
+      empty: The content is empty and cannot be added as context.
+      read: The file could not be read. Please try again.
+      clipboard: The clipboard could not be read. Make sure the browser is allowed to access it.
   notifications:
     message:
       title: Rancher AI Assistant
@@ -516,6 +543,29 @@ ai:
   generic:
     opensInNewTab: Opens in a new tab
 
+  yamlAutofill:
+    label: Fill with Liz
+    loading: Filling...
+    tooltip: Ask Liz AI to auto-fill this YAML manifest
+    fixLabel: Fix with Liz
+    fixing: Fixing...
+    fixTooltip: Ask Liz AI to fix this YAML manifest
+    defaultChangeReason: Updated by Liz AI
+    errorTitle: Liz YAML Auto-fill Failed
+    errorMessage: Unable to generate YAML with Liz AI.
+
+  formAutofill:
+    label: Fill with Liz
+    loading: Filling...
+    tooltip: Ask Liz AI to auto-fill this form
+    fixLabel: Fix with Liz
+    fixing: Fixing...
+    fixTooltip: Ask Liz AI to fix this form
+    noChanges: No changes needed
+    defaultChangeReason: Updated by Liz AI
+    errorTitle: Liz Form Auto-fill Failed
+    errorMessage: Unable to auto-fill form with Liz AI.
+
   staging:
     yaml-editor:
       title: View YAML
@@ -527,6 +577,13 @@ ai:
       close: Close
       cancel: Cancel
       apply: Apply to Cluster
+    widgets-dashboard:
+      title: Dashboard
+      cluster: 'Cluster: {cluster}'
+      close: Close
+      empty: There is nothing to show.
+      unknownWidget: 'The "{kind}" widget is not available. Make sure the Configurable Views extension is up to date.'
+      missingExtension: The widgets are drawn by the Configurable Views extension. Install it from Extensions to see this dashboard.
 
   tools:
     label: Tools
@@ -558,6 +615,19 @@ ai:
           cluster, select,
             null { {label} }
             other { {label} in {cluster} cluster }
+        }
+    show-widgets:
+      name: |-
+        {
+          title, select,
+            null { Show Widget }
+            other { {title} }
+        }
+      tooltip: |-
+        {
+          cluster, select,
+            null { {count, plural, =1 {Open # widget in a dashboard} other {Open # widgets in a dashboard}} }
+            other { {count, plural, =1 {Open # widget of the {cluster} cluster in a dashboard} other {Open # widgets of the {cluster} cluster in a dashboard}} }
         }
     open-console-logs:
       name: View Console Logs
@@ -597,6 +667,10 @@ aiConfig:
       missingPermissions: 'You do not have permission to view or edit the AI Assistant settings. Please contact your administrator or refer to our <docsUrl>documentation</docsUrl>.'
     save:
       apiError: 'Failed to save settings. {error}'
+      notFound: 'The {kind} {name} was not found in namespace {namespace}.'
+      validation:
+        invalidProvider: 'ACTIVE_LLM must be one of: {providers}. Got: {provider}'
+        missingFields: "{fields} {count, plural, =1 {is} other {are}} required when ACTIVE_LLM is '{provider}'"
     fetchModels:
       error: 'Failed to refresh models list.'
     resetToDefaults: Reset Configuration
@@ -765,6 +839,7 @@ aiConfig:
               show-yaml: Show YAML
               show-yaml-diff: Show YAML Diff
               explore: Explore
+              show-widgets: Rancher Widgets
               open-console-logs: Console Logs
               download-logs: Download Logs
               select-option: Select Option
@@ -789,6 +864,9 @@ aiConfig:
             explore:
               detail: 'Navigate directly to different sections and pages within the Rancher dashboard. This tool provides quick access to various Rancher UI pages such as clusters, deployments, pods, nodes, settings, and more.'
               usage: 'Click the link to jump to the specified Rancher dashboard page. You can navigate to cluster-specific pages like deployments or pods, or to global pages like clusters or settings.'
+            show-widgets:
+              detail: 'Open a dashboard of live Rancher widgets - resource tables, status cards and more - built by the AI assistant for its answer and never saved. The widgets are provided by the Configurable Views extension.'
+              usage: 'Click the button to open the dashboard. The widgets load the current data of the cluster and can be sorted and filtered as on any Rancher page. Requires the Configurable Views extension.'
             open-console-logs:
               detail: 'Access and view the real-time logs from a specific container running in a pod. This tool opens the Rancher console logs viewer, allowing you to inspect container output for debugging and troubleshooting.'
               usage: 'Click the button to open the console logs view for the specified pod and container. The logs viewer will display real-time output from the container. You can use this to troubleshoot application issues and monitor container behavior.'

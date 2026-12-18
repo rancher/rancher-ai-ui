@@ -4,7 +4,10 @@ import {
   type PropType, computed, defineAsyncComponent, shallowRef, watch
 } from 'vue';
 import { Message, ToolCall } from '../../types';
+import { getExternalToolComponent, getSafeExtensionManager } from '../../utils/tools';
 import { warn } from '../../utils/log';
+
+const extensionManager = getSafeExtensionManager();
 
 const props = defineProps({
   message: {
@@ -44,6 +47,14 @@ watch(() => selectedTool.value, (newTool) => {
   }
 
   if (component.value) {
+    return;
+  }
+
+  const external = getExternalToolComponent(extensionManager, newTool.toolName);
+
+  if (external) {
+    component.value = external;
+
     return;
   }
 
