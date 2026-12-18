@@ -1,10 +1,13 @@
 import {
   describe, it, expect, beforeEach, afterEach, jest
 } from '@jest/globals';
-import { computed, defineComponent } from 'vue';
+import { computed, defineComponent, reactive } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import { MessageStopType, PlanningStopType, Role, Tag } from '../../types';
+import {
+  McpAuthenticationResponse, MessagePhase, MessageStopType, PlanningStopType, Role, Tag
+} from '../../types';
 import { useChatMessageComposable } from '../useChatMessageComposable';
+import AuthenticationHandler from '../../handlers/authentication';
 
 let mockStore: any;
 let mockComponent: any;
@@ -2389,6 +2392,176 @@ describe('useChatMessageComposable', () => {
         chatId:        'chat-1',
         planningState: null
       });
+    });
+  });
+
+  describe('OAuth2 authentication request', () => {
+    const authenticationEvent = (ws: any) => ({
+      data:   '<authentication>{"type":"oauth2","url":"https://example.com/auth","agent":"test-agent"}</authentication>',
+      target: ws
+    } as unknown as MessageEvent);
+
+    let messages: Record<string, any>;
+    let chatState: { processingState: any };
+    let currentMessage: any;
+    let authenticationRequest: any;
+    let ws: any;
+
+    const receive = (vm: any, data: string) => vm.onmessage({
+      data,
+      target: ws
+    } as unknown as MessageEvent);
+
+    async function openAuthenticationRequest() {
+      mockComponent = mount(createTestComponent({ agents: computed(() => [{ name: 'test-agent' }]) }));
+      const vm = mockComponent.vm;
+
+      await receive(vm, Tag.MessageStart);
+      await receive(vm, 'Checking...');
+      await vm.onmessage(authenticationEvent(ws));
+
+      return vm;
+    }
+
+    beforeEach(() => {
+      ws = {
+        readyState: WebSocket.OPEN,
+        send:       jest.fn()
+      };
+      currentMessage = {
+        id:              'msg-2',
+        role:            Role.Assistant,
+        messageContent:  '',
+        thinkingContent: '',
+        thinking:        false,
+        completed:       false
+      };
+      messages = reactive({
+        'msg-1': {
+          id:             'msg-1',
+          role:           Role.User,
+          messageContent: 'Request message.',
+          completed:      true
+        },
+        'msg-2': currentMessage
+      });
+      chatState = reactive({ processingState: { phase: MessagePhase.Idle } });
+      authenticationRequest = null;
+
+      mockStore.getters['rancher-ai-ui/chat/metadata'] = {
+        chatId: 'chat-1',
+        agents: []
+      };
+      mockStore.getters['rancher-ai-ui/chat/messages'] = jest.fn(() => messages);
+      mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(({ messageId }: any) => messages[messageId]);
+      mockStore.getters['rancher-ai-ui/chat/planningState'] = jest.fn(() => null);
+      mockStore.getters['rancher-ai-ui/chat/processingState'] = jest.fn(() => chatState.processingState);
+      mockStore.commit.mockImplementation((type: string, payload: any) => {
+        if (type === 'rancher-ai-ui/chat/setProcessingState') {
+          chatState.processingState = payload.processingState;
+        }
+      });
+      mockStore.dispatch.mockImplementation((action: string, { message }: any = {}) => {
+        if (action === 'rancher-ai-ui/chat/addMessage' && message?.templateContent?.component === 'mcp-authentication-request') {
+          authenticationRequest = {
+            ...message,
+            id: 'msg-3'
+          };
+          messages['msg-3'] = authenticationRequest;
+
+          return Promise.resolve('msg-3');
+        }
+
+        return Promise.resolve('msg-2');
+      });
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should not keep the response pending while the request awaits the user', async() => {
+      const vm = await openAuthenticationRequest();
+
+      expect(vm.pendingResponse).toBeNull();
+      expect(chatState.processingState).toStrictEqual({
+        phase: MessagePhase.AwaitingConfirmation,
+        label: 'ai.processing.label.authenticationRequired'
+      });
+      expect(authenticationRequest.actions).toHaveLength(2);
+      // The response is paused, not ended: the agent can still resume it
+      expect(currentMessage.completed).toBe(false);
+      expect(currentMessage.messageContent).toBe('Checking...');
+    });
+
+    it('should let the user send a new message once the request is dismissed', async() => {
+      const vm = await openAuthenticationRequest();
+
+      expect(vm.pendingResponse).toBeNull();
+
+      authenticationRequest.actions[1].action();
+
+      expect(ws.send).toHaveBeenCalledWith(McpAuthenticationResponse.Cancel);
+      expect(chatState.processingState.phase).toBe(MessagePhase.Idle);
+
+      // The agent closes the canceled response
+      await receive(vm, Tag.MessageEnd);
+
+      expect(currentMessage.completed).toBe(true);
+      expect(chatState.processingState.phase).toBe(MessagePhase.Idle);
+      expect(vm.pendingResponse).toBeNull();
+    });
+
+    it('should let the user send a new message when the authentication fails', async() => {
+      jest.spyOn(AuthenticationHandler, 'createOauth2AuthenticationRequest').mockImplementation((_metadata, _resolveFn, cancelFn) => {
+        cancelFn();
+
+        return {} as any;
+      });
+
+      const vm = await openAuthenticationRequest();
+
+      expect(vm.pendingResponse).toBeNull();
+
+      authenticationRequest.actions[0].action();
+
+      expect(ws.send).toHaveBeenCalledWith(McpAuthenticationResponse.Cancel);
+      expect(chatState.processingState.phase).toBe(MessagePhase.Idle);
+
+      await receive(vm, Tag.MessageEnd);
+
+      expect(vm.pendingResponse).toBeNull();
+    });
+
+    it('should resume the response once the user is authenticated', async() => {
+      jest.spyOn(AuthenticationHandler, 'createOauth2AuthenticationRequest').mockImplementation((_metadata, resolveFn) => {
+        resolveFn();
+
+        return {} as any;
+      });
+
+      const vm = await openAuthenticationRequest();
+
+      expect(vm.pendingResponse).toBeNull();
+
+      authenticationRequest.actions[0].action();
+
+      expect(ws.send).toHaveBeenCalledWith(McpAuthenticationResponse.Continue);
+      expect(chatState.processingState.phase).toBe(MessagePhase.ResumingAgent);
+      // The resumed response can be stopped
+      expect(vm.pendingResponse).toStrictEqual(currentMessage);
+
+      // The agent resumes the run in the same message, without a new <message>
+      await receive(vm, ' Done.');
+
+      expect(currentMessage.messageContent).toBe('Checking... Done.');
+      expect(vm.pendingResponse).toStrictEqual(currentMessage);
+
+      await receive(vm, Tag.MessageEnd);
+
+      expect(currentMessage.completed).toBe(true);
+      expect(chatState.processingState.phase).toBe(MessagePhase.Idle);
+      expect(vm.pendingResponse).toBeNull();
     });
   });
 });

@@ -103,7 +103,13 @@ export function useChatMessageComposable(
 
   const messageBox = computed(() => store.getters['rancher-ai-ui/chat/messageBox'](chatId));
   const messages = computed(() => Object.values(store.getters['rancher-ai-ui/chat/messages'](chatId)) as Message[]);
+  const processingState = computed(() => store.getters['rancher-ai-ui/chat/processingState'](chatId));
   const pendingResponse = computed(() => {
+    // The response is paused while the user answers a request (e.g. an OAuth2 authentication): it can't be stopped
+    if (processingState.value?.phase === MessagePhase.AwaitingConfirmation) {
+      return null;
+    }
+
     // Find the last user message index, iterating from end
     let lastUserMessageIndex = -1;
 
@@ -135,7 +141,6 @@ export function useChatMessageComposable(
 
   const error = computed(() => store.getters['rancher-ai-ui/chat/error'](chatId));
 
-  const processingState = computed(() => store.getters['rancher-ai-ui/chat/processingState'](chatId));
   const planningState = computed<MessagePlanning | null>(() => store.getters['rancher-ai-ui/chat/planningState'](chatId));
 
   const pendingPlanning = computed(() => {
