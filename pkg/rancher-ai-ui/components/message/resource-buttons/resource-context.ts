@@ -172,7 +172,7 @@ export function normalizeType(inStore: string, type = ''): string {
  * @returns The normalized resource ID
  */
 export function normalizeId(schema: Schema | null, cluster = '', namespace = '', name = ''): string {
-  if (isManagementGroup(schema)) {
+  if (isManagementGroup(schema) && schema?.attributes?.namespaced !== false) {
     return `${ cluster }/${ name }`;
   }
 
@@ -190,7 +190,7 @@ export function normalizeId(schema: Schema | null, cluster = '', namespace = '',
  * @returns The normalized namespace or cluster name
  */
 export function normalizeNamespace(schema: Schema | null, cluster = '', namespace = ''): string {
-  if (isManagementGroup(schema)) {
+  if (isManagementGroup(schema) && schema?.attributes?.namespaced !== false) {
     return cluster;
   }
 
