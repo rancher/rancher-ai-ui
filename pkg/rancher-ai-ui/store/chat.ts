@@ -69,6 +69,11 @@ const getters = {
       return { phase: MessagePhase.AwaitingConfirmation };
     }
 
+    // If an authentication request is awaiting the user's answer, enforce its phase
+    if (state.chats[chatId]?.processingState?.phase === MessagePhase.AwaitingConfirmation) {
+      return state.chats[chatId]?.processingState;
+    }
+
     // If last message is from user, It mocks the MessagePhase.Processing phase in wsSend in advance
     if (messages.length && messages[messages.length - 1]?.role === Role.User) {
       return state.chats[chatId]?.processingState;
