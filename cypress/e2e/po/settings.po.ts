@@ -58,6 +58,10 @@ export class SettingsPo extends ComponentPo {
   saveButton(options?: Partial<Cypress.Timeoutable>) {
     return this.self().get('[data-testid="rancher-ai-ui-settings-save-button"]', options);
   }
+
+  saveError() {
+    return this.self().find('[data-testid="rancher-ai-ui-settings-save-error"]');
+  }
 }
 
 export class AiAgentSettings extends ComponentPo {

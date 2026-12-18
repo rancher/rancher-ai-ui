@@ -317,14 +317,34 @@ async function saveAgentSettings() {
 
   const { configMapData, secretData } = splitSettings(formDataToSave);
 
-  // Fetch both resources before writing anything, so a missing/unreadable resource doesn't leave a partial update.
+  // Fetch both resources and check that they can be updated before writing anything, so a missing,
+  // unreadable or read-only resource doesn't leave a partial update.
   const configMap = await fetchAgentSettingsResource(CONFIG_MAP, AGENT_CONFIG_CONFIG_MAP_NAME);
   const secret = await fetchAgentSettingsResource(SECRET, AGENT_CONFIG_SECRET_NAME);
 
-  // The Secret is written first: users not allowed to update Secrets fail before the ConfigMap is touched,
-  // as the rancher-ai-agent did by checking the Secret update permission upfront.
-  await saveAgentSettingsResource(secret, secretData, base64Encode);
-  await saveAgentSettingsResource(configMap, configMapData, (value) => value);
+  // The Secret is written first, as the rancher-ai-agent did.
+  const changedResources = [
+    applyAgentSettingsResourceUpdates(secret, secretData, base64Encode),
+    applyAgentSettingsResourceUpdates(configMap, configMapData, (value) => value),
+  ].filter((resource) => !!resource);
+
+  const readOnlyResource = changedResources.find((resource) => !resource.canUpdate);
+
+  if (readOnlyResource) {
+    throw new Error(t('aiConfig.form.save.forbidden', {
+      kind:      readOnlyResource.type,
+      name:      readOnlyResource.metadata?.name,
+      namespace: AGENT_NAMESPACE
+    }, true));
+  }
+
+  for (const resource of changedResources) {
+    try {
+      await resource.save();
+    } catch (err) {
+      throw new Error(stringifyError(err));
+    }
+  }
 }
 
 /**
@@ -357,30 +377,28 @@ async function fetchAgentSettingsResource(type: string, name: string) {
 }
 
 /**
- * Updates the keys already defined in the given ConfigMap/Secret, matching the rancher-ai-agent chart contract.
+ * Applies the updates to the keys already defined in the given ConfigMap/Secret, matching the rancher-ai-agent chart contract.
+ *
+ * @returns The resource when any of its values changed, otherwise null.
  */
-async function saveAgentSettingsResource(resource: any, updates: Record<string, string>, encode: (value: string) => string) { // eslint-disable-line no-unused-vars
+function applyAgentSettingsResourceUpdates(resource: any, updates: Record<string, string>, encode: (value: string) => string) { // eslint-disable-line no-unused-vars
   const data = { ...(resource.data || {}) };
   let changed = false;
 
   for (const [key, value] of Object.entries(updates)) {
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
+    if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== encode(value)) {
       data[key] = encode(value);
       changed = true;
     }
   }
 
   if (!changed) {
-    return;
+    return null;
   }
 
   resource.data = data;
 
-  try {
-    await resource.save();
-  } catch (err) {
-    throw new Error(stringifyError(err));
-  }
+  return resource;
 }
 
 /**
@@ -882,7 +900,7 @@ onMounted(() => {
         >
           <AIAgentSettings
             :value="aiAgentSettings"
-            :read-only="!permissions?.create.canCreateSecrets"
+            :read-only="!permissions?.create.canCreateSecrets || !permissions?.create.canCreateConfigMaps"
             @update:value="updateAiAgentSettings"
             @update:models="updateModelOptions"
             @update:validation-error="hasAiAgentSettingsValidationErrors = $event"
@@ -942,6 +960,7 @@ onMounted(() => {
           class="m-0"
           color="error"
           :label="apiError"
+          data-testid="rancher-ai-ui-settings-save-error"
         />
 
         <div class="form-footer">

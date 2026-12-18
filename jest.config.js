@@ -24,9 +24,9 @@ module.exports = {
     '^.+\\.jsx?$': 'babel-jest',
     '^.+\\.svg$':  '<rootDir>/utils/svgTransform.js' // to mock `*.svg` files
   },
-  // Allow transforming .vue files in node_modules/@rancher/shell
+  // Allow transforming .vue files in node_modules/@rancher/shell and the ESM-only packages its i18n store uses
   transformIgnorePatterns: [
-    '/node_modules/(?!@rancher/shell).+\\.js$'
+    '/node_modules/(?!@rancher/shell|intl-messageformat|@formatjs).+\\.js$'
   ],
   testMatch: [
     '**/__tests__/**/*.test.ts'
