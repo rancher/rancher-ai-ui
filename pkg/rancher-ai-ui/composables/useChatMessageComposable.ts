@@ -392,7 +392,7 @@ export function useChatMessageComposable(
     }
   }
 
-  async function ensureAgentMcpAuthenticationRequest(ws: WebSocket, agents: Agent[], metadata: McpAuthenticationRequest) {
+  async function ensureAgentMcpAuthenticationRequest(ws: WebSocket, agents: Agent[], metadata: McpAuthenticationRequest, pendingMessage: Message | null) {
     const agent = agents.find((a) => a.name === metadata?.agent);
 
     if (agent) {
@@ -407,8 +407,8 @@ export function useChatMessageComposable(
           action: () => {
             AuthenticationHandler.createOauth2AuthenticationRequest(
               metadata,
-              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Continue, MessagePhase.ResumingAgent),
-              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle)
+              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Continue, MessagePhase.ResumingAgent, pendingMessage),
+              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle, pendingMessage)
             );
 
             return {
@@ -422,7 +422,7 @@ export function useChatMessageComposable(
           label:  t('ai.message.system.agentTokenRefresh.actions.dismiss'),
           type:   ActionType.Button,
           action: () => {
-            resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle);
+            resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle, pendingMessage);
 
             return {
               label:   t('ai.message.system.agentTokenRefresh.results.dismiss', {}, true),
@@ -445,8 +445,13 @@ export function useChatMessageComposable(
     }
   }
 
-  function resolveOauth2Authentication(ws: WebSocket, response: McpAuthenticationResponse, nextPhase: MessagePhase) {
+  function resolveOauth2Authentication(ws: WebSocket, response: McpAuthenticationResponse, nextPhase: MessagePhase, pendingMessage: Message | null) {
     wsSend(ws, response);
+
+    // Once authenticated, the agent resumes its run in the message that requested the authentication
+    if (pendingMessage && response === McpAuthenticationResponse.Continue) {
+      pendingMessage.completed = false;
+    }
 
     setProcessingState({ phase: nextPhase });
   }
@@ -707,12 +712,20 @@ export function useChatMessageComposable(
           };
         }
 
-        await ensureAgentMcpAuthenticationRequest(ws, agents.value, metadata);
+        // The response requesting the authentication, if still open: it is no longer pending while waiting for the user
+        const pendingMessage = currentMsg.value.completed === false ? currentMsg.value : null;
+
+        await ensureAgentMcpAuthenticationRequest(ws, agents.value, metadata, pendingMessage);
 
         setProcessingState({
           phase: MessagePhase.AwaitingConfirmation,
           label: t('ai.processing.label.authenticationRequired')
         });
+
+        if (pendingMessage) {
+          pendingMessage.thinking = false;
+          pendingMessage.completed = true;
+        }
 
         break;
       }

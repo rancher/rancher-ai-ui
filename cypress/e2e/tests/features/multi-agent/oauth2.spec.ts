@@ -92,6 +92,56 @@ function stubWebSocketSend() {
   });
 }
 
+/**
+ * Simulates the agent waiting for the answer to its OAuth2 request.
+ *
+ * The llm mock service streams the authentication request as message content, so the agent closes the response right after it.
+ * The real agent keeps the response open until the user answers, and closes it once the request is canceled.
+ *
+ * This holds back the end of the response following the authentication request, and releases it when the request is canceled.
+ *
+ * IMPORTANT:
+ *   This function should be called after the chat is opened (WebSocket connected) and before the authentication request is received.
+ */
+function holdResponseUntilAuthenticationAnswered() {
+  cy.window().then((win) => {
+    const ws = (win as any).testWebSocket;
+    const onmessage = ws.onmessage;
+    const send = ws.send;
+
+    let awaitingAuthentication = false;
+    let heldMessageEnd: MessageEvent | null = null;
+
+    ws.onmessage = (event: MessageEvent) => {
+      if (typeof event.data === 'string' && event.data.startsWith('<authentication>')) {
+        awaitingAuthentication = true;
+      } else if (awaitingAuthentication && event.data === '</message>') {
+        heldMessageEnd = event;
+
+        return;
+      }
+
+      return onmessage.call(ws, event);
+    };
+
+    ws.send = (value: string) => {
+      // The agent consumes the answer and closes the response
+      if (awaitingAuthentication && value === McpAuthenticationResponse.Cancel) {
+        awaitingAuthentication = false;
+
+        if (heldMessageEnd) {
+          onmessage.call(ws, heldMessageEnd);
+          heldMessageEnd = null;
+        }
+
+        return;
+      }
+
+      return send.call(ws, value);
+    };
+  });
+}
+
 describe('Multi Agent OAuth2 Authentication', () => {
   const chat = new ChatPo();
 
@@ -326,6 +376,59 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
     // Verify that the WebSocket send method was called with the expected message after cancel is clicked
     cy.get('@wsSend').should('be.calledWithMatch', McpAuthenticationResponse.Cancel);
+  });
+
+  it('It should not show the Stop button while the authentication request awaits the user', () => {
+    stubOauth2Popup('idle');
+
+    holdResponseUntilAuthenticationAnswered();
+
+    cy.enqueueLLMResponse({ text: oauth2Response });
+
+    chat.sendMessage('Request message.');
+
+    const authRequestMessage = chat.getMessage(4);
+
+    authRequestMessage.containsText('The tool you have selected requires authentication');
+
+    chat.messagesPanel().processingState('Awaiting authentication').should('be.visible');
+
+    chat.console().stopButton().should('not.exist');
+    chat.console().sendButton().should('exist');
+  });
+
+  it('It should be possible to send a new message after the authentication request is dismissed', () => {
+    stubOauth2Popup('idle');
+
+    holdResponseUntilAuthenticationAnswered();
+
+    cy.enqueueLLMResponse({ text: oauth2Response });
+
+    chat.sendMessage('Request message.');
+
+    const authRequestMessage = chat.getMessage(4);
+
+    authRequestMessage.containsText('The tool you have selected requires authentication');
+
+    chat.console().stopButton().should('not.exist');
+
+    authRequestMessage.cancelButton().click();
+
+    authRequestMessage.isCanceled();
+
+    chat.messagesPanel().processingState('Awaiting authentication').should('not.exist');
+    chat.console().stopButton().should('not.exist');
+
+    cy.enqueueLLMResponse({ text: 'Response to the new message.' });
+
+    chat.sendMessage('New message.');
+
+    chat.getMessage(5).containsText('New message.');
+
+    const responseMessage = chat.getMessage(6);
+
+    responseMessage.containsText('Response to the new message.');
+    responseMessage.isCompleted();
   });
 
   it('It should abort pending authentication requests when connection is lost', () => {
