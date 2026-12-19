@@ -1222,6 +1222,8 @@ describe('Chat', () => {
       planningMessage.toggleCollapseButton().scrollIntoView();
 
       planningMessage.self().should('be.visible');
+      chat.messagesPanel().scrollButton().self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessages().last());
 
       planningMessage.toggleCollapse();
 

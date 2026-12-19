@@ -55,9 +55,8 @@ export function useScrollComposable(containerRef: Ref<HTMLDivElement | null>, la
         // Re-add listener after scroll event fires
         containerRef.value.addEventListener('scroll', updateScrollState);
 
-        // Manually set scroll state after programmatic scroll to ensure state is consistent
-        autoScrollEnabled.value = true;
-        fastScrollEnabled.value = false;
+        // Derive scroll state from the actual scroll position so a user scroll during this frame isn't clobbered
+        updateScrollState();
       }
     });
   }
