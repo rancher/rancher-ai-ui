@@ -58,15 +58,18 @@ describe('AI Assistant Configuration', () => {
 
       aiAgentSettings.apiKeyInput().clear().type(updatedValues.apiKey);
 
+      cy.intercept('PUT', '/v1/secrets/cattle-ai-agent-system/llm-secret*').as('saveSecret');
+
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      cy.wait('@saveSecret').its('response.statusCode').should('eq', 200);
 
       // Revisit the page to check if the settings were saved correctly
       settingsPage.goTo();
       settingsPage.waitForPage();
+      aiAgentSettings.checkExists();
 
       aiAgentSettings.llm(updatedValues.llm).isSelected();
 
@@ -77,11 +80,13 @@ describe('AI Assistant Configuration', () => {
       aiAgentSettings.apiKeyInput().clear().type(initValues.apiKey);
       aiAgentSettings.llm(initValues.llm).select();
 
+      cy.intercept('PUT', '/v1/secrets/cattle-ai-agent-system/llm-secret*').as('revertSecret');
+
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      cy.wait('@revertSecret').its('response.statusCode').should('eq', 200);
     });
   });
 
@@ -110,42 +115,51 @@ describe('AI Assistant Configuration', () => {
     it('It should correctly add new AI Agent', () => {
       const aiAgentConfigs = settingsPage.settings().aiAgentConfigs();
 
+      aiAgentConfigs.checkExists();
+
       // Add a custom AI Agent
       aiAgentConfigs.tabs().addTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkExists();
+      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).self().last()
+        .invoke('attr', 'data-testid')
+        .then((newTabTestId) => {
+          const newTabSelector = `[data-testid="${ newTabTestId }"]`;
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
-      aiAgentConfigs.self().should('not.contain', 'This AI agent is locked');
+          aiAgentConfigs.tabs().assertTabIsActive(newTabSelector);
+          aiAgentConfigs.self().should('not.contain', 'This AI agent is locked');
 
-      // Check that Save button is disabled since the new agent has validation errors -> missing MCP URL
-      settingsPage.settings().saveButton().should('be.disabled');
+          // Check that Save button is disabled since the new agent has validation errors -> missing MCP URL
+          settingsPage.settings().saveButton().should('be.disabled');
 
-      // Fill the required fields for the custom agent and check that the Save button is enabled
-      aiAgentConfigs.mcpUrlInput().set('http://my-mcp-url:8080');
-      aiAgentConfigs.descriptionInput().type('Custom agent description');
-      aiAgentConfigs.guidelinesInput().type('Custom agent guidelines');
+          // Fill the required fields for the custom agent and check that the Save button is enabled
+          aiAgentConfigs.mcpUrlInput().set('http://my-mcp-url:8080');
+          aiAgentConfigs.descriptionInput().type('Custom agent description');
+          aiAgentConfigs.guidelinesInput().type('Custom agent guidelines');
 
-      settingsPage.settings().saveButton().should('be.enabled');
+          settingsPage.settings().saveButton().should('be.enabled');
 
-      settingsPage.settings().saveButton().click();
+          cy.intercept('POST', '/v1/ai.cattle.io.aiagentconfigs*').as('createAgentConfig');
 
-      new ApplySettingsPromptPo().confirm();
+          settingsPage.settings().saveButton().click();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+          new ApplySettingsPromptPo().confirm();
 
-      // Check that the new agent tab is showing error status due to invalid MCP URL
-      aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
+          cy.wait('@createAgentConfig').its('response.statusCode').should('be.oneOf', [200, 201]);
 
-      // Revisit the page to check if the settings were saved correctly
-      settingsPage.goTo();
-      settingsPage.waitForPage();
+          // Check that the new agent tab is showing error status due to invalid MCP URL
+          aiAgentConfigs.tabs().assertTabHasLabelIcon(newTabSelector, 'icon-error');
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
-      aiAgentConfigs.mcpUrlInput().self().should('have.value', 'http://my-mcp-url:8080');
+          // Revisit the page to check if the settings were saved correctly
+          settingsPage.goTo();
+          settingsPage.waitForPage();
+          aiAgentConfigs.checkExists();
 
-      // Check that the new agent tab is showing error status due to invalid MCP URL
-      aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
+          aiAgentConfigs.tabs().assertTabIsActive(newTabSelector);
+          aiAgentConfigs.mcpUrlInput().self().should('have.value', 'http://my-mcp-url:8080');
+
+          // Check that the new agent tab is showing error status due to invalid MCP URL
+          aiAgentConfigs.tabs().assertTabHasLabelIcon(newTabSelector, 'icon-error');
+        });
     });
 
     it('It should correctly remove an existing AI Agent', () => {

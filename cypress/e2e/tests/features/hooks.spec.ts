@@ -178,6 +178,10 @@ describe('Hooks', () => {
     });
 
     describe('Easter egg', () => {
+      beforeEach(() => {
+        cy.login();
+      });
+
       it('It should show all sliding badges in a page', () => {
         const podDetails = new WorkLoadsPodDetailsPagePo(errorPod.metadata.name);
 

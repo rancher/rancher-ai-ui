@@ -514,6 +514,19 @@ describe('resource-context', () => {
       expect(result).toBe('local/my-resource');
     });
 
+    it('should return only name for cluster-scoped management group resources (e.g. management.cattle.io.cluster)', () => {
+      const schema: Schema = {
+        attributes: {
+          group:      'management.cattle.io',
+          namespaced: false
+        }
+      };
+
+      const result = normalizeId(schema, 'local', '', 'c-m-ppnwdvnq');
+
+      expect(result).toBe('c-m-ppnwdvnq');
+    });
+
     it('should return namespace/name for non-management namespaced resources', () => {
       const schema: Schema = {
         attributes: {

@@ -135,6 +135,10 @@ TEST_SKIP=setup,global-ui TEST_PASSWORD=${rancher-password} KUBECONFIG_PATH=$YOU
   `generateKubeconfig` when unset.
 - `TEST_SKIP=setup,global-ui`, avoid to execute bootstrap setup tests for already initialized Rancher instances and global UI tests, it has to be toggled in case of new instances
 
+These variables are read by `cypress.config.ts` and the `@rancher/cypress` base config. Tests read
+non-sensitive values with `Cypress.expose()` (e.g. `Cypress.expose('username')`, `Cypress.expose('kubeconfig')`)
+and secrets with `cy.env()` (e.g. `cy.env(['password'])`).
+
 
 License
 =======

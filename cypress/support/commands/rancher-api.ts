@@ -6,23 +6,31 @@ import { rancherApiUrl } from '../utils/rancher-url';
  * tolerating Rancher version differences in the login request.
  */
 Cypress.Commands.add('login', () => {
-  const username = Cypress.env('username');
-  const password = Cypress.env('password');
+  const username = Cypress.expose('username');
 
-  cy.session(['compat', username, password], () => {
+  // The password is a secret: Cypress 16 only yields it asynchronously
+  cy.env(['password']).then(({ password }) => cy.session(['compat', username, password], () => {
     const loginPage = new LoginPagePo();
+
+    // Matches both Rancher 2.15+ (/v1-public/login) and 2.13/2.14 (/v3-public/localProviders/local?action=login)
+    cy.intercept('POST', /\/v[13]-public\/.*login/).as('loginReq');
 
     LoginPagePo.goTo();
     // Guard against the login page hanging on its loading spinner.
     loginPage.ensureFormReady();
     loginPage.switchToLocal();
+    loginPage.submitButton().expectToBeEnabled();
     loginPage.username().set(username);
     loginPage.password().set(password);
+    loginPage.submitButton().expectToBeEnabled();
     loginPage.submit();
-    // Success is detected by navigating away from /auth/login, not by asserting on the login
-    // request, whose shape varies across the versions under test.
-    cy.location('pathname', { timeout: 120000 }).should('not.contain', '/auth/login');
-  });
+
+    cy.wait('@loginReq', { timeout: 120000 })
+      .its('response.statusCode')
+      .should('be.oneOf', [200, 201]);
+    cy.getCookie('R_SESS').should('exist');
+    cy.getCookie('CSRF').should('exist');
+  }));
 
   // The api-request commands rely on a CSRF token that cy.login() normally caches; set it here
   // since this path bypasses cy.login().
