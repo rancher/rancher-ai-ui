@@ -34,5 +34,15 @@ describe('Rancher setup', () => {
       expect(login.response?.statusCode).to.equal(200);
       homePage.waitForPage();
     });
+
+    // Mark the running Rancher version's release welcome modal as read in userpreferences so specs
+    // don't need @rancher/cypress's req.continue() intercept on /v1/userpreferences*.
+    cy.getRancherVersion().then(({ Version }) => {
+      const minor = Version?.match(/^"?v?(\d+\.\d+)/)?.[1];
+
+      if (minor) {
+        cy.setUserPreference({ 'read-whatsnew': JSON.stringify(minor) });
+      }
+    });
   });
 });
