@@ -656,6 +656,13 @@ describe('Chat', () => {
           expect(contextRect.top + 2).to.be.greaterThan(phaseRect.top);
         });
       });
+
+      // Verify that the chat has scrolled down to the confirmation buttons and to the end of the confirmation message
+      const confirmationMessage = chat.getMessage(3);
+
+      chat.messagesPanel().shouldBeScrolledIntoView(confirmationMessage.confirmButton());
+      chat.messagesPanel().shouldBeScrolledIntoView(confirmationMessage.self());
+      chat.messagesPanel().scrollButton().checkNotExists();
     });
 
     it('it should not scroll to bottom when message stream is in progress and user scrolls up', () => {

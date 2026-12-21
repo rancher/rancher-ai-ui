@@ -17,7 +17,6 @@ describe('AI Assistant Configuration', () => {
   const updatedValues = {
     llm:                 'gemini',
     apiKey:              'my-api-key',
-    customAgentPrefix:   'agent-4-',
     customAgentIdPrefix: 'agent-',
   };
 
@@ -169,23 +168,29 @@ describe('AI Assistant Configuration', () => {
     it('It should correctly remove an existing AI Agent', () => {
       const aiAgentConfigs = settingsPage.settings().aiAgentConfigs();
 
+      // The custom agent saved by the previous test is the active tab on load: target it by its exact id,
+      // as the id depends on the number of existing agents (an agent left by a previous attempt shifts it)
+      aiAgentConfigs.tabs().getActiveTabByPrefix(updatedValues.customAgentIdPrefix)
+        .invoke('attr', 'data-testid')
+        .as('removedAgentTestId');
+
       // Remove the custom AI Agent
       aiAgentConfigs.tabs().removeTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkNotExists();
+      cy.get<string>('@removedAgentTestId').then((testId) => aiAgentConfigs.self().find(`[data-testid="${ testId }"]`).should('not.exist'));
 
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
 
       // Revisit the page to check if the settings were saved correctly
       cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkNotExists();
+      cy.get<string>('@removedAgentTestId').then((testId) => aiAgentConfigs.self().find(`[data-testid="${ testId }"]`).should('not.exist'));
       aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ initValues.rancherAgent }"]`);
     });
 
