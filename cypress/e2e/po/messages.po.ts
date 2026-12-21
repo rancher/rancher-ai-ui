@@ -61,6 +61,25 @@ export default class MessagesPo extends ComponentPo {
     });
   }
 
+  /**
+   * Asserts that the chat is scrolled down to (at least) the bottom edge of an element:
+   * the element is either inside the visible viewport of the messages container or already scrolled out above it.
+   * Use it when newer content can push the element out of the viewport before the assertion runs.
+   */
+  shouldBeScrolledDownTo(el: Cypress.Chainable<any>) {
+    return el.should(($el) => {
+      const target = $el[$el.length - 1];
+      const container = target.closest('[data-testid="rancher-ai-ui-chat-messages"]');
+
+      expect(container, 'messages scroll container').to.not.equal(null);
+
+      const containerRect = container!.getBoundingClientRect();
+      const elRect = target.getBoundingClientRect();
+
+      expect(elRect.bottom <= containerRect.bottom + 1, 'element bottom not below messages viewport').to.equal(true);
+    });
+  }
+
   getMessages() {
     return this.self().find('[data-testid^="rancher-ai-ui-chat-message-box-"]');
   }

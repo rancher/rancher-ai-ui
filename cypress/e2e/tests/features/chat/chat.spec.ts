@@ -856,8 +856,8 @@ describe('Chat', () => {
       // Send a new message
       chat.sendMessage('New Request');
 
-      // Verify that the chat has scrolled to the bottom and the new request is visible
-      chat.getMessage(6).self().should('be.visible');
+      // Verify that the chat has scrolled down to (at least) the new request
+      chat.messagesPanel().shouldBeScrolledDownTo(chat.getMessage(6).self());
 
       const newResponseMessage = chat.getMessage(7);
 
@@ -899,8 +899,8 @@ describe('Chat', () => {
       // Re-send the first message
       chat.getMessage(2).resendButton().click();
 
-      // Verify that the chat has scrolled to the bottom and the new request is visible
-      chat.getMessage(6).self().should('be.visible');
+      // Verify that the chat has scrolled down to (at least) the new request
+      chat.messagesPanel().shouldBeScrolledDownTo(chat.getMessage(6).self());
       chat.getMessage(6).containsText('Request 1');
 
       // Verify that the chat continues to scroll to the bottom and the new response is visible
@@ -964,8 +964,8 @@ describe('Chat', () => {
 
       slidingBadge.click();
 
-      // Verify that the chat has scrolled to the bottom and the new request is visible
-      chat.getMessage(6).self().should('be.visible');
+      // Verify that the chat has scrolled down to (at least) the new request
+      chat.messagesPanel().shouldBeScrolledDownTo(chat.getMessage(6).self());
 
       const newResponseMessage = chat.getMessage(7);
 
@@ -1153,7 +1153,7 @@ describe('Chat', () => {
       chat.messagesPanel().processingState().should('not.exist');
 
       // Verify that the request message is visible and the response message is not fully visible as auto-scroll is off
-      requestMessage.self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(requestMessage.self());
       responseMessage.isFullyVisible().should('be.false');
 
       // Verify that the scroll button exists since auto-scroll is off

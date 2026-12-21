@@ -127,9 +127,12 @@ describe('AI Assistant Configuration', () => {
       // Add a custom AI Agent
       aiAgentConfigs.tabs().addTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkExists();
+      // The new agent id depends on the number of existing agents (an agent saved by a previous attempt shifts it),
+      // so target the new tab, which is the active one right after adding it, by its exact id
+      aiAgentConfigs.tabs().getActiveTabByPrefix(updatedValues.customAgentIdPrefix)
+        .invoke('attr', 'data-testid')
+        .as('newAgentTestId');
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
       aiAgentConfigs.self().should('not.contain', 'This AI agent is locked');
 
       // Check that Save button is disabled since the new agent has validation errors -> missing MCP URL
@@ -149,18 +152,18 @@ describe('AI Assistant Configuration', () => {
       settingsPage.settings().saveButton().should('contain.text', 'Saved');
 
       // Check that the new agent tab is showing error status due to invalid MCP URL
-      aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid="${ testId }"]`, 'icon-error'));
 
       // Revisit the page to check if the settings were saved correctly
       cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ testId }"]`));
       aiAgentConfigs.mcpUrlInput().self().should('have.value', 'http://my-mcp-url:8080');
 
       // Check that the new agent tab is showing error status due to invalid MCP URL
-      aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid="${ testId }"]`, 'icon-error'));
     });
 
     it('It should correctly remove an existing AI Agent', () => {
