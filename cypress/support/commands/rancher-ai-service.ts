@@ -199,3 +199,16 @@ Cypress.Commands.add('updateAiAssistantConfigs', (data: Record<string, string>) 
     });
   });
 });
+
+/**
+ * Waits for the AI agent REST API to answer again, e.g. after saving settings restarts the agent.
+ * Loading the settings page while it is down sends the browser to Rancher's "Network Error" page.
+ */
+Cypress.Commands.add('waitForAIAgentAPI', () => {
+  return resolveKubeconfig().then((kubeconfig) => {
+    const url = `${ Cypress.expose('chatServiceProxyPath') }/settings`;
+    const cmd = `timeout 120 sh -c 'until kubectl get --raw "${ url }" --kubeconfig=${ kubeconfig } >/dev/null 2>&1; do sleep 2; done'`;
+
+    cy.task<ExecResult>('execCommand', cmd, { timeout: 130000 }).then((result) => expect(result.exitCode, 'AI agent API ready').to.eq(0));
+  });
+});

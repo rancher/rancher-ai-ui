@@ -40,6 +40,7 @@ describe('AI Assistant Configuration', () => {
 
   describe('AI Provider section', () => {
     beforeEach(() => {
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
     });
@@ -71,6 +72,7 @@ describe('AI Assistant Configuration', () => {
       settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
       aiAgentSettings.checkExists();
@@ -98,6 +100,7 @@ describe('AI Assistant Configuration', () => {
 
   describe('AI Agents section', () => {
     beforeEach(() => {
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
     });
@@ -149,6 +152,7 @@ describe('AI Assistant Configuration', () => {
       aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
@@ -174,6 +178,7 @@ describe('AI Assistant Configuration', () => {
       settingsPage.settings().saveButton().should('contain.text', 'Saved');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
@@ -268,6 +273,7 @@ describe('AI Assistant Configuration', () => {
       }).as('metadataDiscovery');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
@@ -292,6 +298,7 @@ describe('AI Assistant Configuration', () => {
 
   describe('Chat section', () => {
     beforeEach(() => {
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
     });
@@ -311,6 +318,7 @@ describe('AI Assistant Configuration', () => {
       new ApplySettingsPromptPo().confirm();
 
       // Check if the settings were saved correctly
+      cy.waitForAIAgentAPI();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
