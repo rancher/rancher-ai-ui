@@ -15,9 +15,10 @@ describe('AI Assistant Configuration', () => {
   };
 
   const updatedValues = {
-    llm:               'gemini',
-    apiKey:            'my-api-key',
-    customAgentPrefix: 'agent-4-'
+    llm:                 'gemini',
+    apiKey:              'my-api-key',
+    customAgentPrefix:   'agent-4-',
+    customAgentIdPrefix: 'agent-',
   };
 
   beforeEach(() => {
@@ -66,6 +67,9 @@ describe('AI Assistant Configuration', () => {
 
       cy.wait('@saveSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
+      // Wait for the whole save flow (secrets, CRDs, UI tools, agent redeploy) to complete before reloading the page
+      settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
+
       // Revisit the page to check if the settings were saved correctly
       settingsPage.goTo();
       settingsPage.waitForPage();
@@ -87,6 +91,8 @@ describe('AI Assistant Configuration', () => {
       new ApplySettingsPromptPo().confirm();
 
       cy.wait('@revertSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+
+      settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
     });
   });
 
@@ -181,10 +187,9 @@ describe('AI Assistant Configuration', () => {
       // Add a custom AI Agent
       aiAgentConfigs.tabs().addTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkExists();
-
-      // Target the new tab by its exact id
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).self().last()
+      // The new agent id depends on the number of existing agents (an agent saved by a previous attempt shifts it),
+      // so target the new tab, which is the active one right after adding it, by its exact id
+      aiAgentConfigs.tabs().getActiveTabByPrefix(updatedValues.customAgentIdPrefix)
         .invoke('attr', 'data-testid')
         .as('newAgentTestId');
 

@@ -45,8 +45,21 @@ export function useScrollComposable(containerRef: Ref<HTMLDivElement | null>, la
       return;
     }
 
+    // Remove scroll listener to prevent interference with scroll state updates during programmatic scroll
+    containerRef.value.removeEventListener('scroll', updateScrollState);
+
     containerRef.value.scrollTop = containerRef.value.scrollHeight;
-    updateScrollState();
+
+    requestAnimationFrame(() => {
+      if (containerRef.value) {
+        // Re-add listener after scroll event fires
+        containerRef.value.addEventListener('scroll', updateScrollState);
+
+        // Manually set scroll state after programmatic scroll to ensure state is consistent
+        autoScrollEnabled.value = true;
+        fastScrollEnabled.value = false;
+      }
+    });
   }
 
   /**

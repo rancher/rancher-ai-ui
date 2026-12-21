@@ -55,8 +55,8 @@ export class SettingsPo extends ComponentPo {
     return new ChatConfig(this.self());
   }
 
-  saveButton() {
-    return this.self().get('[data-testid="rancher-ai-ui-settings-save-button"]');
+  saveButton(options?: Partial<Cypress.Timeoutable>) {
+    return this.self().get('[data-testid="rancher-ai-ui-settings-save-button"]', options);
   }
 }
 
