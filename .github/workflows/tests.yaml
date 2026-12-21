@@ -11,8 +11,28 @@ on:
       - 'release-*'
 
 jobs:
-  e2e-test:
+  read-e2e-groups:
     runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.groups.outputs.groups }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 1
+
+      - name: Read e2e groups
+        id: groups
+        run: echo "groups=$(.github/scripts/e2e-groups.sh cypress/e2e/groups.json)" >> "$GITHUB_OUTPUT"
+
+  e2e-test:
+    name: "e2e (${{ matrix.group }})"
+    needs: read-e2e-groups
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per group in cypress/e2e/groups.json, each with its own Rancher and AI agent
+        group: ${{ fromJSON(needs.read-e2e-groups.outputs.groups) }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -20,6 +40,8 @@ jobs:
 
       - name: Run e2e tests
         uses: ./.github/actions/e2e-tests
+        with:
+          group: ${{ matrix.group }}
 
   unit-test:
     runs-on: ubuntu-latest

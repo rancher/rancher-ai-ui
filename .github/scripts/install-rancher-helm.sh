@@ -80,6 +80,19 @@ chmod 600 "$KUBECONFIG"
 
 kubectl wait --for=condition=Ready node --all --timeout=120s
 
+# The node can report Ready while the API server is still refusing connections, so wait for it too
+echo "Waiting for the k3s API server ..."
+for i in $(seq 1 60); do
+  if kubectl get --raw='/readyz' >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$i" -eq 60 ]; then
+    echo "The k3s API server is not ready after 120s"
+    exit 1
+  fi
+  sleep 2
+done
+
 if ! command -v helm >/dev/null 2>&1; then
   echo ""
   echo "Installing helm ..."
@@ -94,7 +107,17 @@ fi
 
 echo ""
 echo "Installing cert-manager ..."
-kubectl apply -f https://github.com/jetstack/cert-manager/releases/download/v1.7.1/cert-manager.crds.yaml
+# Retried: the API server can still drop connections for a few seconds right after startup
+for i in $(seq 1 5); do
+  if kubectl apply -f https://github.com/jetstack/cert-manager/releases/download/v1.7.1/cert-manager.crds.yaml; then
+    break
+  fi
+  if [ "$i" -eq 5 ]; then
+    exit 1
+  fi
+  echo "Retrying in 5s ..."
+  sleep 5
+done
 helm repo add jetstack https://charts.jetstack.io
 helm repo update
 helm install cert-manager jetstack/cert-manager \
