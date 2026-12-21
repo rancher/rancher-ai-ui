@@ -25,6 +25,22 @@ export default class MessagesPo extends ComponentPo {
     });
   }
 
+  /**
+   * Asserts that an element is scrolled outside the visible viewport of the messages container.
+   */
+  shouldBeScrolledOutOfView(el: Cypress.Chainable<any>) {
+    return el.should(($el) => {
+      const container = $el[0].closest('[data-testid="rancher-ai-ui-chat-messages"]');
+
+      expect(container, 'messages scroll container').to.not.equal(null);
+
+      const containerRect = container!.getBoundingClientRect();
+      const elRect = $el[0].getBoundingClientRect();
+
+      expect(elRect.bottom <= containerRect.top || elRect.top >= containerRect.bottom, 'element scrolled out of messages viewport').to.equal(true);
+    });
+  }
+
   getMessages() {
     return this.self().find('[data-testid^="rancher-ai-ui-chat-message-box-"]');
   }

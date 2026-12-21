@@ -58,15 +58,18 @@ describe('AI Assistant Configuration', () => {
 
       aiAgentSettings.apiKeyInput().clear().type(updatedValues.apiKey);
 
+      cy.intercept('PUT', '**/v1/api/settings').as('saveSettings');
+
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      cy.wait('@saveSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
       // Revisit the page to check if the settings were saved correctly
       settingsPage.goTo();
       settingsPage.waitForPage();
+      aiAgentSettings.checkExists();
 
       aiAgentSettings.llm(updatedValues.llm).isSelected();
 
@@ -77,11 +80,13 @@ describe('AI Assistant Configuration', () => {
       aiAgentSettings.apiKeyInput().clear().type(initValues.apiKey);
       aiAgentSettings.llm(initValues.llm).select();
 
+      cy.intercept('PUT', '**/v1/api/settings').as('revertSettings');
+
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      cy.wait('@revertSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
     });
   });
 
