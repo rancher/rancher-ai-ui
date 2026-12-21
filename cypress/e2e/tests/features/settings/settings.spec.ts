@@ -183,7 +183,12 @@ describe('AI Assistant Configuration', () => {
 
       aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkExists();
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
+      // Target the new tab by its exact id
+      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).self().last()
+        .invoke('attr', 'data-testid')
+        .as('newAgentTestId');
+
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ testId }"]`));
 
       settingsPage.settings().saveButton().should('be.disabled');
 
@@ -261,7 +266,7 @@ describe('AI Assistant Configuration', () => {
       settingsPage.goTo();
       settingsPage.waitForPage();
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ testId }"]`));
       aiAgentConfigs.mcpUrlInput().self().should('have.value', 'http://my-mcp-url:8080');
       aiAgentConfigs.authenticationTypeSelector().self().should('contain.text', 'OAuth2 authentication');
 
