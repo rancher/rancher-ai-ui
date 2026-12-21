@@ -205,10 +205,24 @@ Cypress.Commands.add('updateAiAssistantConfigs', (data: Record<string, string>) 
  * Loading the settings page while it is down sends the browser to Rancher's "Network Error" page.
  */
 Cypress.Commands.add('waitForAIAgentAPI', () => {
-  return resolveKubeconfig().then((kubeconfig) => {
-    const url = `${ Cypress.expose('chatServiceProxyPath') }/settings`;
-    const cmd = `timeout 120 sh -c 'until kubectl get --raw "${ url }" --kubeconfig=${ kubeconfig } >/dev/null 2>&1; do sleep 2; done'`;
+  // The agent authenticates its API with the user's session cookie, so poll it with `cy.request` (which sends
+  // the browser cookies) instead of `kubectl get --raw` (the service proxy can't forward the cookie: always 401)
+  const url = rancherApiUrl(`${ Cypress.expose('chatServiceProxyPath') }/settings`);
+  const deadline = Date.now() + 120000;
 
-    cy.task<ExecResult>('execCommand', cmd, { timeout: 130000 }).then((result) => expect(result.exitCode, 'AI agent API ready').to.eq(0));
+  const poll = (): Cypress.Chainable<any> => cy.request({
+    url,
+    failOnStatusCode: false,
+    log:              false
+  }).then((resp) => {
+    if (resp.status === 200) {
+      return;
+    }
+
+    expect(Date.now() < deadline, `AI agent API ready (last status ${ resp.status })`).to.equal(true);
+
+    return cy.wait(2000, { log: false }).then(poll);
   });
+
+  return poll();
 });
