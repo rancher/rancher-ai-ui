@@ -158,3 +158,10 @@ warning on the spec and fails the workflow. Run it locally with:
 
 The nightly `Compatibility` workflow doesn't use the groups: it runs the whole suite in a single job
 per Rancher version.
+
+#### Retries
+
+Inside a job, Cypress retries a failing test up to 3 times. On top of that, when a `Tests` run fails,
+[`retry-e2e-groups.yaml`](../.github/workflows/retry-e2e-groups.yaml) re-runs only the failed e2e
+group jobs, each on a fresh Rancher, up to 3 attempts in total. It doesn't retry when a non-e2e job
+(unit tests, lint) failed too.
