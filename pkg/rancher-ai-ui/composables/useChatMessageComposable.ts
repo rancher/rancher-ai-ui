@@ -51,11 +51,13 @@ import {
   formatPlanning
 } from '../utils/format';
 import { validateUrl } from '../utils/url';
+import { isSingleMessageContext } from '../utils/upload';
 import { downloadFile } from '@shell/utils/download';
 import { useContextComposable } from './useContextComposable';
 import { useAIAgentApiComposable } from './useAIAgentApiComposable';
 import { useToolsComposable } from './useToolsComposable';
 import { useLocalStorageComposable } from './useLocalStorageComposable';
+import { useInputComposable } from './useInputComposable';
 import AuthenticationHandler from '../handlers/authentication';
 import Notifications from '../handlers/notification';
 
@@ -90,6 +92,7 @@ export function useChatMessageComposable(
   const { selectContext, selectedContext } = useContextComposable();
   const { toolsSelector } = useToolsComposable();
   const { refreshMcpAuthenticationToken, fetchUIToolsCalls, fetchChatUsage } = useAIAgentApiComposable();
+  const { clearConsoleWarnings } = useInputComposable();
 
   const principal = store.getters['rancher/byId'](NORMAN.PRINCIPAL, store.getters['auth/principalId']) || {};
 
@@ -97,6 +100,9 @@ export function useChatMessageComposable(
 
   // The current message ended a plan, which is notified with the planning message
   let planningEndNotified = false;
+  // Auto-confirm external tool confirmation once when triggered by a custom widget action
+  let autoConfirmPending = false;
+  let autoConfirmAgent: string | undefined = undefined;
 
   const chatMetadata = computed<ChatMetadata>(() => store.getters['rancher-ai-ui/chat/metadata'] || {});
   const isChatInitialized = computed(() => !!chatMetadata.value.chatId);
@@ -181,6 +187,8 @@ export function useChatMessageComposable(
   }
 
   function sendMessage(msg: string | Message, ws: WebSocket) {
+    clearConsoleWarnings();
+
     let role = Role.User;
 
     let summaryContent = '';
@@ -188,6 +196,10 @@ export function useChatMessageComposable(
     let contextContent = selectedContext.value;
     let labels = undefined;
     let source;
+    let targetAgent = agentName.value;
+
+    autoConfirmPending = false;
+    autoConfirmAgent = undefined;
 
     // msg is type of Message
     if (msg && typeof msg === 'object' && msg.messageContent) {
@@ -201,17 +213,31 @@ export function useChatMessageComposable(
       messageContent = msg.messageContent || '';
       contextContent = msg.contextContent || [];
       source = msg.source;
+
+      if (msg.agent && agents.value.some((a) => a.name === msg.agent)) {
+        targetAgent = msg.agent;
+      }
+
+      if (msg.autoConfirm) {
+        autoConfirmPending = true;
+        autoConfirmAgent = targetAgent || undefined;
+      }
     } else { /* msg is type of string */ }
 
     wsSend(ws, formatWSInputMessage({
       prompt:  messageContent,
       context: selectedContext.value,
-      agent:   agentName.value,
+      agent:   targetAgent,
       tools:   toolsSelector.value,
       labels
     }));
 
-    const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };
+    // Snapshots and uploaded content are attached to a single message only
+    (selectedContext.value || [])
+      .filter(isSingleMessageContext)
+      .forEach((c) => store.commit(`${ PRODUCT_NAME }/context/remove`, c.tag));
+
+    const agentMetadata = { agent: agents.value.find((a) => a.name === targetAgent) || {} as Agent };
 
     addMessage({
       role,
@@ -776,6 +802,19 @@ export function useChatMessageComposable(
         }
 
         if (data.startsWith(Tag.ConfirmationStart) && data.endsWith(Tag.ConfirmationEnd)) {
+          if (autoConfirmPending) {
+            autoConfirmPending = false;
+
+            wsSend(ws, formatWSInputMessage({
+              prompt: ConfirmationResponse.Yes,
+              agent:  currentMsg.value?.agentMetadata?.agent?.name || autoConfirmAgent || undefined,
+              tags:   [MessageTag.Confirmation]
+            }));
+
+            setProcessingState({ phase: MessagePhase.Working });
+            break;
+          }
+
           const confirmationActions = formatConfirmationActions(data);
 
           if (confirmationActions) {

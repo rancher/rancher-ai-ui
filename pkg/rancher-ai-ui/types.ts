@@ -92,6 +92,9 @@ export const enum Role {
 export const enum ContextTag {
   CLUSTER   = 'cluster',
   NAMESPACE = 'namespace',
+  SNAPSHOT  = 'snapshot',
+  FILE      = 'file',
+  CLIPBOARD = 'clipboard',
 }
 
 export const enum HookContextTag {
@@ -300,6 +303,8 @@ export interface Message {
   sourceLinks?: SourceLinkItem[];
   timestamp?: Date;
   source?: MessageInternalSource;
+  autoConfirm?: boolean;
+  agent?: string;
 }
 
 export interface FormattedMessage extends Message {
@@ -440,6 +445,9 @@ export interface UITool {
 export interface ToolActionEvent {
   type: ToolActionEventType;
   value: any;
+  summary?: string;
+  autoConfirm?: boolean;
+  agent?: string;
 }
 
 export const enum ToolActionEventType {
@@ -517,6 +525,58 @@ export interface Context {
   hookId?: string;
   description?: string;
   icon?: string;
+}
+
+/**
+ * An option of the "Add context" menu in the chat console.
+ */
+export interface AddContextOption {
+  id: string;
+  label: string;
+  icon: string;
+  disabled?: boolean;
+}
+
+/**
+ * Context value of a file uploaded from the "Add context" menu.
+ */
+export interface FileContextValue {
+  name: string;
+  type: string;
+  size: number;
+  content: string;
+}
+
+export interface SnapshotLink {
+  text: string;
+  href: string;
+}
+
+export interface SnapshotTable {
+  headers: string[];
+  rows: string[][];
+}
+
+/**
+ * Metadata describing a UI area selected by the user (a "snapshot").
+ */
+export interface SnapshotMetadata {
+  page: {
+    path: string;
+    title: string;
+  };
+  area: {
+    element: string;
+    role?: string;
+    label?: string;
+    testId?: string;
+    heading?: string;
+  };
+  headings?: string[];
+  text?: string;
+  links?: SnapshotLink[];
+  tables?: SnapshotTable[];
+  truncated?: boolean;
 }
 
 export interface Agent {

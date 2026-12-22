@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue';
 import { useStore } from 'vuex';
 import { ComponentName } from './types';
 import YamlEditor from './yaml-editor/index.vue';
+import WidgetsDashboard from './widgets-dashboard/index.vue';
 
 const store = useStore();
 
@@ -12,6 +13,8 @@ function getStagingComponent(name: ComponentName) {
   switch (name) {
   case ComponentName.YAML_EDITOR:
     return YamlEditor;
+  case ComponentName.WIDGETS_DASHBOARD:
+    return WidgetsDashboard;
   default:
     return null;
   }

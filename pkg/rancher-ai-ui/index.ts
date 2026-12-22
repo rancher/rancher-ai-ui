@@ -17,6 +17,8 @@ import Chat from './handlers/chat';
 import Hooks from './handlers/hooks/index';
 import BadgeSlidingOverlay from './handlers/hooks/overlay/badge-sliding';
 import BannerButtonOverlay from  './handlers/hooks/overlay/banner-button';
+import YamlAutofill from './handlers/yaml-autofill';
+import FormAutofill from './handlers/form-autofill';
 
 // Init the package
 export default function(extension: IExtension, { store }: any): void {
@@ -97,4 +99,6 @@ export default function(extension: IExtension, { store }: any): void {
   // Inject hooks in the main window
   Hooks.inject(BadgeSlidingOverlay, store);
   Hooks.inject(BannerButtonOverlay, store);
+  YamlAutofill.init(store);
+  FormAutofill.init(store);
 }

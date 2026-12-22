@@ -1,4 +1,38 @@
+import { useExtensionManager } from '@shell/apis';
 import { UIToolsConfig, UITool } from '../types';
+
+/**
+ * Dynamic component name prefix for UI tools registered by external Rancher extensions
+ * (e.g. `rancher-ai-ui-tool-show-github-issues`).
+ */
+export const EXTERNAL_TOOL_COMPONENT_PREFIX = 'rancher-ai-ui-tool-';
+
+export function getSafeExtensionManager(): any {
+  try {
+    return useExtensionManager();
+  } catch {
+    return null;
+  }
+}
+
+export function isCustomTool(tool?: UITool | null): boolean {
+  return !!tool?.metadata?.custom;
+}
+
+export function getExternalToolComponent(extensionManager: any, toolName?: string): any {
+  if (!extensionManager || !toolName) {
+    return null;
+  }
+
+  const componentName = `${ EXTERNAL_TOOL_COMPONENT_PREFIX }${ toolName }`;
+  const registered: string[] = extensionManager.listDynamic?.('component') || [];
+
+  if (!registered.includes(componentName)) {
+    return null;
+  }
+
+  return extensionManager.getDynamic?.('component', componentName) || null;
+}
 
 /**
  * Compare two tool for differences ignoring enabled fields which are handled separately
@@ -47,16 +81,19 @@ export function hasChanges(
   providedSpecConfig: UIToolsConfig,
   currentSpecConfig: UIToolsConfig,
 ): boolean {
-  if (providedTools.length !== currentTools.length) {
+  // Custom agent tools imported by users are managed independently from built-in ui-tools.json
+  const builtInCurrentTools = currentTools.filter((t) => !isCustomTool(t));
+
+  if (providedTools.length !== builtInCurrentTools.length) {
     return true;
   }
 
-  if (providedTools.map((t) => t.name).sort().join(',') !== currentTools.map((t) => t.name).sort().join(',')) {
+  if (providedTools.map((t) => t.name).sort().join(',') !== builtInCurrentTools.map((t) => t.name).sort().join(',')) {
     return true;
   }
 
   const providedByName = Object.fromEntries(providedTools.map((t) => [t.name, t]));
-  const currentByName = Object.fromEntries(currentTools.map((t) => [t.name, t]));
+  const currentByName = Object.fromEntries(builtInCurrentTools.map((t) => [t.name, t]));
 
   for (const name of Object.keys(providedByName)) {
     const providedTool = providedByName[name];

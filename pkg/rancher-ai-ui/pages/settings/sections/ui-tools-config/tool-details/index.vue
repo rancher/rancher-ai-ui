@@ -358,8 +358,8 @@ onBeforeUnmount(() => {
 
   .tool-revision {
     display: block;
-    color: var(--info-text);
-    background: var(--info);
+    color: var(--on-active);
+    background: var(--active);
     padding: 2px 8px;
     border-radius: 4px;
     width: fit-content;
