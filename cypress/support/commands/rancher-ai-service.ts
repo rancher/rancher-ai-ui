@@ -1,11 +1,12 @@
 import { InstallRancherAIServiceArgs } from '@/cypress/globals';
 import { rancherApiUrl } from '../utils/rancher-url';
+import { ExecResult } from '@rancher/cypress/globals';
 
 /**
  * Resolves a kubeconfig for the local cluster and yields its path.
  *
  * In the Helm-on-k3s CI topology a direct kubeconfig for the cluster is already on disk
- * (written by install-rancher-helm.sh, path passed via the `kubeconfig` Cypress env). We use it
+ * (written by install-rancher-helm.sh, path passed via the `kubeconfig` Cypress expose value). We use it
  * directly because (a) Rancher's `generateKubeconfig` action returns a proxied kubeconfig
  * whose `config` is empty here, and (b) helm release metadata is only visible from the same
  * (direct) kubeconfig the charts were installed with, so `helm uninstall` actually tears the
@@ -13,7 +14,7 @@ import { rancherApiUrl } from '../utils/rancher-url';
  * for environments that don't provide a direct kubeconfig.
  */
 function resolveKubeconfig(): Cypress.Chainable<string> {
-  const directKubeconfig = Cypress.env('kubeconfig');
+  const directKubeconfig = Cypress.expose('kubeconfig');
 
   if (directKubeconfig) {
     return cy.wrap<string>(directKubeconfig, { log: false });
@@ -51,10 +52,7 @@ Cypress.Commands.add('installRancherAIService', ( args: InstallRancherAIServiceA
 
     cy.log('Cmd to execute:', cmd, 'flags: waitForAIServiceReady =', waitFlag, ', fetchRepos =', fetchReposFlag);
 
-    cy.exec(cmd, {
-      failOnNonZeroExit: false,
-      timeout:           240000
-    }).then((result) => {
+    cy.task<ExecResult>('execCommand', cmd, { timeout: 480000 }).then((result) => {
       if (args.waitForAIServiceReady) {
         cy.log(`Script output: ${ result.stdout || 'None' }`);
         cy.log(`Script error: ${ result.stderr || 'None' }`);
@@ -72,10 +70,7 @@ Cypress.Commands.add('uninstallRancherAIService', () => {
   return resolveKubeconfig().then((kubeconfig) => {
     const cmd = `.github/scripts/uninstall-rancher-ai.sh ${ kubeconfig }`;
 
-    cy.exec(cmd, {
-      failOnNonZeroExit: false,
-      timeout:           240000
-    }).then((result) => {
+    cy.task<ExecResult>('execCommand', cmd, { timeout: 240000 }).then((result) => {
       cy.log(`Script output: ${ result.stdout || 'None' }`);
       cy.log(`Script error: ${ result.stderr || 'None' }`);
 
@@ -88,16 +83,28 @@ Cypress.Commands.add('uninstallRancherAIService', () => {
 });
 
 /**
+ * Waits for the rancher-ai-agent deployment rollout to complete, e.g. after a restart or after saving settings,
+ * which redeploys it. Loading the settings page while it is down sends the browser to Rancher's "Network Error" page.
+ */
+Cypress.Commands.add('waitForAIAgentRollout', () => {
+  return resolveKubeconfig().then((kubeconfig) => {
+    const cmd = `kubectl rollout status deployment/rancher-ai-agent -n cattle-ai-agent-system --timeout=300s --kubeconfig=${ kubeconfig }`;
+
+    cy.task<ExecResult>('execCommand', cmd, { timeout: 330000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
+  });
+});
+
+/**
  * Redeploys the rancher-ai-agent deployment (rollout restart), keeping the Helm release installed.
  */
 Cypress.Commands.add('redeployRancherAIAgent', (args: { waitForAIServiceReady?: boolean } = { waitForAIServiceReady: true }) => {
   return resolveKubeconfig().then((kubeconfig) => {
     const deployment = `deployment/rancher-ai-agent -n cattle-ai-agent-system --kubeconfig=${ kubeconfig }`;
 
-    cy.exec(`kubectl rollout restart ${ deployment }`, { timeout: 30000 });
+    cy.task<ExecResult>('execCommand', `kubectl rollout restart ${ deployment }`, { timeout: 30000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
 
     if (args.waitForAIServiceReady) {
-      cy.exec(`kubectl rollout status ${ deployment } --timeout=300s`, { timeout: 330000 });
+      cy.waitForAIAgentRollout();
     }
   });
 });
@@ -108,7 +115,7 @@ Cypress.Commands.add('redeployRancherAIAgent', (args: { waitForAIServiceReady?: 
  */
 Cypress.Commands.add('deleteRancherAIAgentDeployment', () => {
   return resolveKubeconfig().then((kubeconfig) => {
-    cy.exec(`kubectl delete deployment/rancher-ai-agent -n cattle-ai-agent-system --ignore-not-found --wait=false --kubeconfig=${ kubeconfig }`, { timeout: 30000 });
+    cy.task<ExecResult>('execCommand', `kubectl delete deployment/rancher-ai-agent -n cattle-ai-agent-system --ignore-not-found --wait=false --kubeconfig=${ kubeconfig }`, { timeout: 30000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
   });
 });
 
@@ -118,10 +125,10 @@ Cypress.Commands.add('deleteRancherAIAgentDeployment', () => {
 Cypress.Commands.add('restoreRancherAIAgentDeployment', (args: InstallRancherAIServiceArgs = { waitForAIServiceReady: true }) => {
   return resolveKubeconfig().then((kubeconfig) => {
     // Helm creates the release resources missing from the cluster
-    cy.exec(`helm upgrade ai-agent ./rancher-ai-agent/chart/agent -n cattle-ai-agent-system --reuse-values --kubeconfig=${ kubeconfig }`, { timeout: 120000 });
+    cy.task<ExecResult>('execCommand', `helm upgrade ai-agent ./rancher-ai-agent/chart/agent -n cattle-ai-agent-system --reuse-values --kubeconfig=${ kubeconfig }`, { timeout: 120000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
 
     if (args.waitForAIServiceReady) {
-      cy.exec(`kubectl rollout status deployment/rancher-ai-agent -n cattle-ai-agent-system --timeout=300s --kubeconfig=${ kubeconfig }`, { timeout: 330000 });
+      cy.waitForAIAgentRollout();
     }
   });
 });
@@ -184,23 +191,13 @@ Cypress.Commands.add('updateAiAssistantConfigs', (data: Record<string, string>) 
 
         const restartCmd = `kubectl rollout restart deployment/rancher-ai-agent -n cattle-ai-agent-system --kubeconfig=${ kubeconfig }`;
 
-        cy.exec(restartCmd, {
-          failOnNonZeroExit: true,
-          timeout:           30000
-        }).then((result) => {
+        cy.task<ExecResult>('execCommand', restartCmd, { timeout: 30000 }).then((result) => {
+          expect(result.exitCode, result.stderr).to.eq(0);
           cy.log(`Deployment rollout initiated: ${ result.stdout }`);
         });
 
-        // Wait for rollout to complete (timeout 300s)
-        const waitCmd = `kubectl rollout status deployment/rancher-ai-agent -n cattle-ai-agent-system --timeout=300s --kubeconfig=${ kubeconfig }`;
-
         cy.log('Waiting for pod to be active...');
-        cy.exec(waitCmd, {
-          failOnNonZeroExit: true,
-          timeout:           330000
-        }).then((result) => {
-          cy.log(`Pod is ready: ${ result.stdout }`);
-        });
+        cy.waitForAIAgentRollout();
 
         // Wait a bit more to ensure the pod is fully ready
         cy.wait(2000);

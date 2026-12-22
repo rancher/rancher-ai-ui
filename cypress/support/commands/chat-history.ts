@@ -1,4 +1,5 @@
 import { rancherApiUrl } from '../utils/rancher-url';
+import { ExecResult } from '@rancher/cypress/globals';
 
 /**
  * Deletes all chat history for the logged-in user.
@@ -11,7 +12,7 @@ Cypress.Commands.add('cleanChatHistory', () => {
   return cy.getCookie('CSRF').then((token) => {
     cy.request({
       method:           'DELETE',
-      url:              rancherApiUrl(`${ Cypress.env('chatServiceProxyPath') }/chats`),
+      url:              rancherApiUrl(`${ Cypress.expose('chatServiceProxyPath') }/chats`),
       headers:          {
         'x-api-csrf': token?.value,
         Accept:       'application/json'
@@ -43,7 +44,7 @@ Cypress.Commands.add('agentDBPersistencyEnabled', (value: boolean) => {
     }).then((resp) => {
       expect(resp.status).to.eq(200);
 
-      const chart = Cypress.env('helmChartDir');
+      const chart = Cypress.expose('helmChartDir');
       const kubeconfig = `${ Cypress.config('downloadsFolder') }/local.yaml`;
 
       cy.writeFile(kubeconfig, resp.body.config);
@@ -51,10 +52,7 @@ Cypress.Commands.add('agentDBPersistencyEnabled', (value: boolean) => {
       const enable = value ? 'true' : 'false';
       const cmd = `.github/scripts/enable-rancher-ai-chat-history.sh ${ kubeconfig } ${ chart } ${ enable }`;
 
-      cy.exec(cmd, {
-        failOnNonZeroExit: false,
-        timeout:           120000
-      }).then((result) => {
+      cy.task<ExecResult>('execCommand', cmd, { timeout: 120000 }).then((result) => {
         cy.log(`Script output: ${ result.stdout || 'None' }`);
         cy.log(`Script error: ${ result.stderr || 'None' }`);
 

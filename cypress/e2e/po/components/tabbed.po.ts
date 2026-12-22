@@ -10,6 +10,10 @@ export default class TabbedPo extends DefaultTabbedPo {
     return new ComponentPo(`[data-testid^="${ prefix }"]`, this.self());
   }
 
+  getActiveTabByPrefix(prefix: string) {
+    return this.self().find(`[data-testid^="${ prefix }"].active`).should('have.length', 1);
+  }
+
   addTab() {
     return this.self().get('[data-testid="tab-list-add"]').click();
   }

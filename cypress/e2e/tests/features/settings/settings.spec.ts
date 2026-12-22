@@ -15,9 +15,9 @@ describe('AI Assistant Configuration', () => {
   };
 
   const updatedValues = {
-    llm:               'gemini',
-    apiKey:            'my-api-key',
-    customAgentPrefix: 'agent-4-'
+    llm:                 'gemini',
+    apiKey:              'my-api-key',
+    customAgentIdPrefix: 'agent-',
   };
 
   beforeEach(() => {
@@ -39,6 +39,15 @@ describe('AI Assistant Configuration', () => {
 
   describe('AI Provider section', () => {
     beforeEach(() => {
+      // Restore initial AI Assistant settings if this is a retry
+      if (Cypress.currentRetry > 0) {
+        cy.updateAiAssistantConfigs({
+          ACTIVE_LLM:     initValues.llm,
+          GOOGLE_API_KEY: initValues.apiKey
+        });
+      }
+
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
     });
@@ -58,15 +67,22 @@ describe('AI Assistant Configuration', () => {
 
       aiAgentSettings.apiKeyInput().clear().type(updatedValues.apiKey);
 
+      cy.intercept('PUT', '**/v1/api/settings').as('saveSettings');
+
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      cy.wait('@saveSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+
+      // Wait for the whole save flow (secrets, CRDs, UI tools, agent redeploy) to complete before reloading the page
+      settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
+      aiAgentSettings.checkExists();
 
       aiAgentSettings.llm(updatedValues.llm).isSelected();
 
@@ -77,16 +93,21 @@ describe('AI Assistant Configuration', () => {
       aiAgentSettings.apiKeyInput().clear().type(initValues.apiKey);
       aiAgentSettings.llm(initValues.llm).select();
 
+      cy.intercept('PUT', '**/v1/api/settings').as('revertSettings');
+
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      cy.wait('@revertSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+
+      settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
     });
   });
 
   describe('AI Agents section', () => {
     beforeEach(() => {
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
     });
@@ -113,9 +134,12 @@ describe('AI Assistant Configuration', () => {
       // Add a custom AI Agent
       aiAgentConfigs.tabs().addTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkExists();
+      // The new agent id depends on the number of existing agents (an agent saved by a previous attempt shifts it),
+      // so target the new tab, which is the active one right after adding it, by its exact id
+      aiAgentConfigs.tabs().getActiveTabByPrefix(updatedValues.customAgentIdPrefix)
+        .invoke('attr', 'data-testid')
+        .as('newAgentTestId');
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
       aiAgentConfigs.self().should('not.contain', 'This AI agent is locked');
 
       // Check that Save button is disabled since the new agent has validation errors -> missing MCP URL
@@ -135,38 +159,46 @@ describe('AI Assistant Configuration', () => {
       settingsPage.settings().saveButton().should('contain.text', 'Saved');
 
       // Check that the new agent tab is showing error status due to invalid MCP URL
-      aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid="${ testId }"]`, 'icon-error'));
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ testId }"]`));
       aiAgentConfigs.mcpUrlInput().self().should('have.value', 'http://my-mcp-url:8080');
 
       // Check that the new agent tab is showing error status due to invalid MCP URL
-      aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid^="${ updatedValues.customAgentPrefix }"]`, 'icon-error');
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabHasLabelIcon(`[data-testid="${ testId }"]`, 'icon-error'));
     });
 
     it('It should correctly remove an existing AI Agent', () => {
       const aiAgentConfigs = settingsPage.settings().aiAgentConfigs();
 
+      // The custom agent saved by the previous test is the active tab on load: target it by its exact id,
+      // as the id depends on the number of existing agents (an agent left by a previous attempt shifts it)
+      aiAgentConfigs.tabs().getActiveTabByPrefix(updatedValues.customAgentIdPrefix)
+        .invoke('attr', 'data-testid')
+        .as('removedAgentTestId');
+
       // Remove the custom AI Agent
       aiAgentConfigs.tabs().removeTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkNotExists();
+      cy.get<string>('@removedAgentTestId').then((testId) => aiAgentConfigs.self().find(`[data-testid="${ testId }"]`).should('not.exist'));
 
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      settingsPage.settings().saveButton().should('contain.text', 'Saved');
+      settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkNotExists();
+      cy.get<string>('@removedAgentTestId').then((testId) => aiAgentConfigs.self().find(`[data-testid="${ testId }"]`).should('not.exist'));
       aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ initValues.rancherAgent }"]`);
     });
 
@@ -176,9 +208,13 @@ describe('AI Assistant Configuration', () => {
       // Add a custom AI Agent
       aiAgentConfigs.tabs().addTab();
 
-      aiAgentConfigs.tabs().getTabByPrefix(updatedValues.customAgentPrefix).checkExists();
+      // The new agent id depends on the number of existing agents (an agent saved by a previous attempt shifts it),
+      // so target the new tab, which is the active one right after adding it, by its exact id
+      aiAgentConfigs.tabs().getActiveTabByPrefix(updatedValues.customAgentIdPrefix)
+        .invoke('attr', 'data-testid')
+        .as('newAgentTestId');
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ testId }"]`));
 
       settingsPage.settings().saveButton().should('be.disabled');
 
@@ -253,10 +289,11 @@ describe('AI Assistant Configuration', () => {
       }).as('metadataDiscovery');
 
       // Revisit the page to check if the settings were saved correctly
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
 
-      aiAgentConfigs.tabs().assertTabIsActive(`[data-testid^="${ updatedValues.customAgentPrefix }"]`);
+      cy.get<string>('@newAgentTestId').then((testId) => aiAgentConfigs.tabs().assertTabIsActive(`[data-testid="${ testId }"]`));
       aiAgentConfigs.mcpUrlInput().self().should('have.value', 'http://my-mcp-url:8080');
       aiAgentConfigs.authenticationTypeSelector().self().should('contain.text', 'OAuth2 authentication');
 
@@ -277,6 +314,7 @@ describe('AI Assistant Configuration', () => {
 
   describe('Chat section', () => {
     beforeEach(() => {
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
     });
@@ -296,6 +334,7 @@ describe('AI Assistant Configuration', () => {
       new ApplySettingsPromptPo().confirm();
 
       // Check if the settings were saved correctly
+      cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
 

@@ -25,6 +25,61 @@ export default class MessagesPo extends ComponentPo {
     });
   }
 
+  /**
+   * Asserts that an element is scrolled outside the visible viewport of the messages container.
+   */
+  shouldBeScrolledOutOfView(el: Cypress.Chainable<any>) {
+    return el.should(($el) => {
+      const container = $el[0].closest('[data-testid="rancher-ai-ui-chat-messages"]');
+
+      expect(container, 'messages scroll container').to.not.equal(null);
+
+      const containerRect = container!.getBoundingClientRect();
+      const elRect = $el[0].getBoundingClientRect();
+
+      expect(elRect.bottom <= containerRect.top || elRect.top >= containerRect.bottom, 'element scrolled out of messages viewport').to.equal(true);
+    });
+  }
+
+  /**
+   * Asserts that the bottom edge of an element is inside the visible viewport of the messages container,
+   * meaning that the chat is scrolled down to (at least) the end of the element.
+   * `should('be.visible')` can't be used for this: it ignores the clipping of the messages container.
+   * If several elements match, the last one (the bottom-most) is checked.
+   */
+  shouldBeScrolledIntoView(el: Cypress.Chainable<any>) {
+    return el.should(($el) => {
+      const target = $el[$el.length - 1];
+      const container = target.closest('[data-testid="rancher-ai-ui-chat-messages"]');
+
+      expect(container, 'messages scroll container').to.not.equal(null);
+
+      const containerRect = container!.getBoundingClientRect();
+      const elRect = target.getBoundingClientRect();
+
+      expect(elRect.bottom > containerRect.top && elRect.bottom <= containerRect.bottom + 1, 'element bottom inside messages viewport').to.equal(true);
+    });
+  }
+
+  /**
+   * Asserts that the chat is scrolled down to (at least) the bottom edge of an element:
+   * the element is either inside the visible viewport of the messages container or already scrolled out above it.
+   * Use it when newer content can push the element out of the viewport before the assertion runs.
+   */
+  shouldBeScrolledDownTo(el: Cypress.Chainable<any>) {
+    return el.should(($el) => {
+      const target = $el[$el.length - 1];
+      const container = target.closest('[data-testid="rancher-ai-ui-chat-messages"]');
+
+      expect(container, 'messages scroll container').to.not.equal(null);
+
+      const containerRect = container!.getBoundingClientRect();
+      const elRect = target.getBoundingClientRect();
+
+      expect(elRect.bottom <= containerRect.bottom + 1, 'element bottom not below messages viewport').to.equal(true);
+    });
+  }
+
   getMessages() {
     return this.self().find('[data-testid^="rancher-ai-ui-chat-message-box-"]');
   }

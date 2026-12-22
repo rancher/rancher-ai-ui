@@ -38,6 +38,7 @@ declare global {
       installRancherAIService(args?: InstallRancherAIServiceArgs): void;
       uninstallRancherAIService(): void;
       redeployRancherAIAgent(args?: InstallRancherAIServiceArgs): void;
+      waitForAIAgentRollout(): void;
       deleteRancherAIAgentDeployment(): void;
       restoreRancherAIAgentDeployment(args?: InstallRancherAIServiceArgs): void;
       updateAiAssistantConfigs(data: Record<string, string>): void;

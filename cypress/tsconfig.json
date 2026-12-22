@@ -1,24 +1,21 @@
 {
-  "target": "ES2018",
-  "module": "ES2020",
-  "moduleResolution": "Node",
-  "lib": [
-    "ES2020",
-    "ES2020.AsyncIterable",
-    "DOM"
-  ],
-  "allowJs": true,
-  "sourceMap": true,
-  "strict": true,
-  "noEmit": false,
   "compilerOptions": {
+    "target": "ES2018",
+    "module": "ES2020",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2020",
+      "DOM"
+    ],
+    "allowJs": true,
+    "sourceMap": true,
     "esModuleInterop": true,
     "baseUrl": "..",
     "noEmit": true,
     "types": [
-      "cypress",
       "@cypress/grep",
-      "cypress-axe"
+      "cypress-axe",
+      "node"
     ],
     "paths": {
       "~/*": [
@@ -29,7 +26,7 @@
       ],
       "@shell/*": [
         "shell/*"
-      ],
+      ]
     }
   },
   "include": [

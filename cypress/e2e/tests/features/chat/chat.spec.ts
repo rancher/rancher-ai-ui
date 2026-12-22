@@ -587,8 +587,8 @@ describe('Chat', () => {
         .should('exist');
 
       // Verify that the Request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom during the stream
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(3).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(3).self());
 
       // Verify that the Related Resources section is visible meaning that the chat has scrolled to the bottom even with the presence of UI tools and others elements in the message
       const deployments = [
@@ -600,11 +600,11 @@ describe('Chat', () => {
       deployments.forEach((name) => {
         const btn = chat.getMessage(3).resourceButton({ name });
 
-        btn.should('be.visible');
+        chat.messagesPanel().shouldBeScrolledIntoView(btn);
       });
 
       // Verify that the message is entirely visible and not cut, meaning that the chat has scrolled to the bottom and the user can see the full message
-      chat.getMessage(3).timestamp().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(3).timestamp());
 
       chat.messagesPanel().scrollButton().checkNotExists();
     });
@@ -656,6 +656,13 @@ describe('Chat', () => {
           expect(contextRect.top + 2).to.be.greaterThan(phaseRect.top);
         });
       });
+
+      // Verify that the chat has scrolled down to the confirmation buttons and to the end of the confirmation message
+      const confirmationMessage = chat.getMessage(3);
+
+      chat.messagesPanel().shouldBeScrolledIntoView(confirmationMessage.confirmButton());
+      chat.messagesPanel().shouldBeScrolledIntoView(confirmationMessage.self());
+      chat.messagesPanel().scrollButton().checkNotExists();
     });
 
     it('it should not scroll to bottom when message stream is in progress and user scrolls up', () => {
@@ -696,18 +703,18 @@ describe('Chat', () => {
       const responseMessage = chat.getMessage(3);
 
       // Verify that the Request and Response messages are not visible
-      userMessage.self().should('not.be.visible');
-      responseMessage.self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(userMessage.self());
+      chat.messagesPanel().shouldBeScrolledOutOfView(responseMessage.self());
 
       // Verify that the processing state is not visible as we scroll up
-      chat.messagesPanel().processingState().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.messagesPanel().processingState());
 
       // Response is still streaming...
       responseMessage.isCompleted();
 
       // Verify that the Request and Response messages are still not visible meaning that the chat has not scrolled to the bottom
-      userMessage.self().should('not.be.visible');
-      responseMessage.self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(userMessage.self());
+      chat.messagesPanel().shouldBeScrolledOutOfView(responseMessage.self());
 
       chat.messagesPanel().scrollButton().self().should('be.visible');
     });
@@ -731,8 +738,8 @@ describe('Chat', () => {
       }
 
       // Verify that the request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(5).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
     });
@@ -756,8 +763,8 @@ describe('Chat', () => {
       }
 
       // Verify that the request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(5).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
 
@@ -765,8 +772,8 @@ describe('Chat', () => {
       chat.open();
 
       // Verify that the chat has scrolled to the bottom after reopening and the last message is visible
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(5).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
     });
@@ -797,13 +804,13 @@ describe('Chat', () => {
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
 
       chat.messagesPanel().scrollButton().self().click();
 
       // Verify that the chat has scrolled to the bottom and the last message is visible
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(5).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
 
       // Verify that the scroll button is not visible anymore
       chat.messagesPanel().scrollButton().checkNotExists();
@@ -832,7 +839,7 @@ describe('Chat', () => {
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       cy.enqueueLLMResponse({
@@ -856,16 +863,16 @@ describe('Chat', () => {
       // Send a new message
       chat.sendMessage('New Request');
 
-      // Verify that the chat has scrolled to the bottom and the new request is visible
-      chat.getMessage(6).self().should('be.visible');
+      // Verify that the chat has scrolled down to (at least) the new request
+      chat.messagesPanel().shouldBeScrolledDownTo(chat.getMessage(6).self());
 
       const newResponseMessage = chat.getMessage(7);
 
       newResponseMessage.isCompleted();
 
       // Verify that the chat continues to scroll to the bottom and the new response is visible
-      chat.getMessage(6).self().should('not.be.visible');
-      chat.getMessage(7).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(6).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(7).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
     });
@@ -893,19 +900,19 @@ describe('Chat', () => {
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       // Re-send the first message
       chat.getMessage(2).resendButton().click();
 
-      // Verify that the chat has scrolled to the bottom and the new request is visible
-      chat.getMessage(6).self().should('be.visible');
+      // Verify that the chat has scrolled down to (at least) the new request
+      chat.messagesPanel().shouldBeScrolledDownTo(chat.getMessage(6).self());
       chat.getMessage(6).containsText('Request 1');
 
       // Verify that the chat continues to scroll to the bottom and the new response is visible
       chat.getMessage(7).isCompleted();
-      chat.getMessage(7).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(7).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
     });
@@ -933,7 +940,7 @@ describe('Chat', () => {
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       cy.enqueueLLMResponse({
@@ -964,16 +971,16 @@ describe('Chat', () => {
 
       slidingBadge.click();
 
-      // Verify that the chat has scrolled to the bottom and the new request is visible
-      chat.getMessage(6).self().should('be.visible');
+      // Verify that the chat has scrolled down to (at least) the new request
+      chat.messagesPanel().shouldBeScrolledDownTo(chat.getMessage(6).self());
 
       const newResponseMessage = chat.getMessage(7);
 
       newResponseMessage.isCompleted();
 
       // Verify that the chat continues to scroll to the bottom and the new response is visible
-      chat.getMessage(6).self().should('not.be.visible');
-      chat.getMessage(7).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(6).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(7).self());
       chat.getMessage(7).containsText('long response from sliding badge');
 
       chat.messagesPanel().scrollButton().checkNotExists();
@@ -1038,7 +1045,7 @@ describe('Chat', () => {
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       // Verify that the last message is not visible
-      responseMessage.self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(responseMessage.self());
 
       history.open();
 
@@ -1066,7 +1073,7 @@ describe('Chat', () => {
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       history.open();
@@ -1078,8 +1085,8 @@ describe('Chat', () => {
       chat.messagesPanel().scrollButton().checkNotExists();
 
       // Verify that the chat has scrolled to the bottom and the last message is visible
-      chat.getMessage(1).self().should('not.be.visible');
-      chat.getMessage(2).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(1).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(2).self());
 
       // Verify that the Related Resources section is visible meaning that the chat has scrolled to the bottom even with the presence of UI tools and others elements in the message
       const deployments = [
@@ -1091,11 +1098,11 @@ describe('Chat', () => {
       deployments.forEach((name) => {
         const btn = chat.getMessage(2).resourceButton({ name });
 
-        btn.should('be.visible');
+        chat.messagesPanel().shouldBeScrolledIntoView(btn);
       });
 
       // Verify that the message is entirely visible and not cut, meaning that the chat has scrolled to the bottom and the user can see the full message
-      chat.getMessage(2).timestamp().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(2).timestamp());
     });
 
     it('it should not scroll to bottom when auto-scroll is OFF', () => {
@@ -1153,7 +1160,7 @@ describe('Chat', () => {
       chat.messagesPanel().processingState().should('not.exist');
 
       // Verify that the request message is visible and the response message is not fully visible as auto-scroll is off
-      requestMessage.self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(requestMessage.self());
       responseMessage.isFullyVisible().should('be.false');
 
       // Verify that the scroll button exists since auto-scroll is off
@@ -1205,8 +1212,9 @@ describe('Chat', () => {
 
       cy.clearLLMResponses();
 
-      // Send multiple messages to expand the chat
-      for (let i = 0; i < 2; i++) {
+      // Send multiple messages to expand the chat enough that the last message stays below the
+      // viewport even after the planning message collapses
+      for (let i = 0; i < 4; i++) {
         cy.enqueueLLMResponse({ text: `Processing request ${ i + 1 }` });
 
         chat.sendMessage(`Request ${ i + 1 }`);
@@ -1218,9 +1226,11 @@ describe('Chat', () => {
         chat.messagesPanel().processingState().should('not.exist');
       }
 
-      planningMessage.toggleCollapseButton().scrollIntoView();
+      planningMessage.toggleCollapseButton().scrollIntoView({ duration: 100 });
 
       planningMessage.self().should('be.visible');
+      chat.messagesPanel().scrollButton().self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessages().last());
 
       planningMessage.toggleCollapse();
 
@@ -1229,7 +1239,7 @@ describe('Chat', () => {
       planningMessage.item(1).self().should('not.exist');
 
       // Verify that the scroll position has not changed after collapsing the planning message
-      chat.getMessages().last().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessages().last());
 
       cy.wait(500); // Wait for the pause scroll to settle
 
@@ -1240,7 +1250,7 @@ describe('Chat', () => {
       planningMessage.item(1).self().should('be.visible');
 
       // Verify that the scroll position has not changed after expanding the planning message
-      chat.getMessages().last().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessages().last());
     });
 
     it('it should scroll to bottom on System message', () => {
@@ -1264,15 +1274,15 @@ describe('Chat', () => {
       chat.messagesPanel().processingState().should('not.exist');
 
       // Verify that the request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(5).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
 
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       // Set auto-scroll to ON to send a System message in the chat
@@ -1282,7 +1292,7 @@ describe('Chat', () => {
 
       const systemMessage = chat.getMessage(6);
 
-      systemMessage.self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(systemMessage.self());
     });
 
     it('it should scroll to bottom on Error message', () => {
@@ -1306,22 +1316,22 @@ describe('Chat', () => {
       chat.messagesPanel().processingState().should('not.exist');
 
       // Verify that the request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom
-      chat.getMessage(2).self().should('not.be.visible');
-      chat.getMessage(5).self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
+      chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
 
       chat.messagesPanel().scrollButton().checkNotExists();
 
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
-      chat.getMessage(5).self().should('not.be.visible');
+      chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(5).self());
       chat.messagesPanel().scrollButton().self().should('be.visible');
 
       cy.deleteRancherAIAgentDeployment();
 
       const systemErrorMessage = chat.getSystemErrorMessage(1);
 
-      systemErrorMessage.self().should('be.visible');
+      chat.messagesPanel().shouldBeScrolledIntoView(systemErrorMessage.self());
       systemErrorMessage.containsText('Rancher AI Agent pod not found. Please ensure the Rancher AI assistant services are correctly installed and you have the necessary permissions to access it.');
 
       cy.restoreRancherAIAgentDeployment();

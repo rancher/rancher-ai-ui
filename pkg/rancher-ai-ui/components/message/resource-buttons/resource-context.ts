@@ -162,17 +162,18 @@ export function normalizeType(inStore: string, type = ''): string {
 
 /**
  * Normalize the resource ID based on the schema and store context.
- * For namespaced resources, the ID is 'namespace/name'.
- * For non-namespaced resources, the ID is 'cluster/name' (i.e. project, clusterRole).
+ * For management resources scoped to a cluster, the ID is 'cluster/name' (i.e. project).
+ * For cluster-scoped management resources (namespaced: false), the ID is 'name' (i.e. management.cattle.io.cluster).
+ * For other resources, the ID is 'namespace/name', or 'name' when there is no namespace.
  *
  * @param schema - The schema object for the resource type
- * @param cluster - The cluster name (used for non-namespaced resources)
+ * @param cluster - The cluster name (used for management resources scoped to a cluster)
  * @param namespace - The namespace name (used for namespaced resources)
  * @param name - The resource name
  * @returns The normalized resource ID
  */
 export function normalizeId(schema: Schema | null, cluster = '', namespace = '', name = ''): string {
-  if (isManagementGroup(schema)) {
+  if (isManagementGroup(schema) && schema?.attributes?.namespaced !== false) {
     return `${ cluster }/${ name }`;
   }
 
@@ -181,16 +182,17 @@ export function normalizeId(schema: Schema | null, cluster = '', namespace = '',
 
 /**
  * Normalize the namespace for a resource based on its schema and store context.
- * For namespaced resources, return the namespace.
- * For non-namespaced resources, return the cluster name (i.e., project, clusterRole).
+ * For management resources scoped to a cluster, return the cluster name (i.e. project).
+ * For cluster-scoped management resources (namespaced: false, i.e. management.cattle.io.cluster) and
+ * for other resources, return the namespace.
  *
  * @param schema - The schema object for the resource type
- * @param cluster - The cluster name (used for non-namespaced resources)
+ * @param cluster - The cluster name (used for management resources scoped to a cluster)
  * @param namespace - The namespace name (used for namespaced resources)
  * @returns The normalized namespace or cluster name
  */
 export function normalizeNamespace(schema: Schema | null, cluster = '', namespace = ''): string {
-  if (isManagementGroup(schema)) {
+  if (isManagementGroup(schema) && schema?.attributes?.namespaced !== false) {
     return cluster;
   }
 

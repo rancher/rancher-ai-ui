@@ -55,8 +55,8 @@ export class SettingsPo extends ComponentPo {
     return new ChatConfig(this.self());
   }
 
-  saveButton() {
-    return this.self().get('[data-testid="rancher-ai-ui-settings-save-button"]');
+  saveButton(options?: Partial<Cypress.Timeoutable>) {
+    return this.self().get('[data-testid="rancher-ai-ui-settings-save-button"]', options);
   }
 }
 
@@ -127,13 +127,13 @@ export class AiAgentConfigs extends ComponentPo {
   metadataDiscoveryButton() {
     const key = 'aiConfig.form.section.aiAgent.fields.oauth2.metadata.discoverInfo';
 
-    return this.self().get(`[data-testid="rancher-ai-ui-discovery-banner-button-${ key }"]`);
+    return this.self().get(`[data-testid="rancher-ai-ui-discovery-banner-button-${ key }"]`).filter(':visible');
   }
 
   clientInfoDiscoveryButton() {
     const key = 'aiConfig.form.section.aiAgent.fields.oauth2.client.discoverInfo';
 
-    return this.self().get(`[data-testid="rancher-ai-ui-discovery-banner-button-${ key }"]`);
+    return this.self().get(`[data-testid="rancher-ai-ui-discovery-banner-button-${ key }"]`).filter(':visible');
   }
 }
 
