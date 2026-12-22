@@ -52,7 +52,7 @@ Cypress.Commands.add('installRancherAIService', ( args: InstallRancherAIServiceA
 
     cy.log('Cmd to execute:', cmd, 'flags: waitForAIServiceReady =', waitFlag, ', fetchRepos =', fetchReposFlag);
 
-    cy.task<ExecResult>('execCommand', cmd, { timeout: 240000 }).then((result) => {
+    cy.task<ExecResult>('execCommand', cmd, { timeout: 480000 }).then((result) => {
       if (args.waitForAIServiceReady) {
         cy.log(`Script output: ${ result.stdout || 'None' }`);
         cy.log(`Script error: ${ result.stderr || 'None' }`);
