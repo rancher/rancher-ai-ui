@@ -84,6 +84,8 @@ runs:
     - name: Collect Rancher logs on failure
       if: failure() || steps.cypress.outcome == 'failure'
       run: |
+        sudo systemctl status k3s --no-pager || true
+        sudo journalctl -u k3s --no-pager | tail -n 200 || true
         kubectl get pods -A || true
         kubectl -n cattle-system describe deploy/rancher-webhook || true
         kubectl -n cattle-system logs -l app=rancher-webhook --all-containers --tail=-1 --prefix || true

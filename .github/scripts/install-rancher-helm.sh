@@ -83,10 +83,13 @@ kubectl wait --for=condition=Ready node --all --timeout=120s
 # The node can report Ready while k3s is still starting up (the API server may drop connections
 # for a few seconds). Wait until k3s has rolled out its own system deployments: CoreDNS, and
 # Traefik, which also serves Rancher's ingress.
+# Wait for one named resource per `kubectl wait --for=create` call: with several names, kubectl
+# exits at once with NotFound when they are all still missing instead of waiting for them.
 echo "Waiting for the k3s system deployments ..."
-kubectl -n kube-system wait --for=create deploy/coredns deploy/traefik --timeout=5m
-kubectl -n kube-system rollout status deploy/coredns --timeout=5m
-kubectl -n kube-system rollout status deploy/traefik --timeout=5m
+for DEPLOYMENT in coredns traefik; do
+  kubectl -n kube-system wait --for=create "deploy/${DEPLOYMENT}" --timeout=5m
+  kubectl -n kube-system rollout status "deploy/${DEPLOYMENT}" --timeout=5m
+done
 
 if ! command -v helm >/dev/null 2>&1; then
   echo ""
