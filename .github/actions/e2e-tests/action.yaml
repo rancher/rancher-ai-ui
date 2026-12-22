@@ -15,6 +15,14 @@ inputs:
     required: false
     default: ''
 
+# The action itself only fails when the environment (k3s, Rancher, AI agent, extension) could not be
+# installed. Cypress failures are reported through `cypress-outcome`: the calling job fails on it in
+# its own step, so a failed job shows whether the install or the specs failed.
+outputs:
+  cypress-outcome:
+    description: 'Outcome of the Cypress run: success, failure, or empty when the install failed before it'
+    value: ${{ steps.cypress.outcome }}
+
 runs:
   using: 'composite'
   steps:
@@ -68,14 +76,18 @@ runs:
         TEST_TIMEOUT: '60000'
 
     - name: Extension catalog server log on failure
-      if: steps.cypress.outcome != 'success'
+      if: failure() || steps.cypress.outcome == 'failure'
       run: cat serve-pkgs.log || true
       shell: bash
 
+    # Also on install failures, to tell why Rancher, its webhook or the AI agent did not come up
     - name: Collect Rancher logs on failure
-      if: steps.cypress.outcome != 'success'
+      if: failure() || steps.cypress.outcome == 'failure'
       run: |
         kubectl get pods -A || true
+        kubectl -n cattle-system describe deploy/rancher-webhook || true
+        kubectl -n cattle-system logs -l app=rancher-webhook --all-containers --tail=-1 --prefix || true
+        kubectl -n cattle-ai-agent-system describe pods || true
         kubectl get uiplugins.catalog.cattle.io -A -o yaml || true
         kubectl -n cattle-ai-agent-system logs -l app=rancher-ai-agent --all-containers --tail=-1 --prefix || true
         kubectl -n cattle-system logs -l app=rancher --all-containers --tail=-1 || true
@@ -84,7 +96,7 @@ runs:
         KUBECONFIG: ${{ github.workspace }}/kubeconfig.yaml
 
     - name: Upload videos on failure
-      if: steps.cypress.outcome != 'success'
+      if: steps.cypress.outcome == 'failure'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: cypress-videos${{ inputs.group && format('-{0}', inputs.group) || '' }}
@@ -92,16 +104,9 @@ runs:
         retention-days: 7
 
     - name: Upload screenshots on failure
-      if: steps.cypress.outcome != 'success'
+      if: steps.cypress.outcome == 'failure'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: cypress-screenshots${{ inputs.group && format('-{0}', inputs.group) || '' }}
         path: cypress/screenshots
         retention-days: 7
-
-    - name: Check failed tests
-      if: steps.cypress.outcome != 'success'
-      run: |
-        echo "Cypress tests failed"
-        exit 1
-      shell: bash

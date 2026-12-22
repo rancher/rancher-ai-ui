@@ -30,7 +30,15 @@ jobs:
         with:
           fetch-depth: 1
 
-      - uses: ./.github/actions/e2e-tests
+      - name: Run e2e tests
+        id: e2e
+        uses: ./.github/actions/e2e-tests
         with:
           rancher_tag: ${{ matrix.rancher_config.tag }}
           rancher_branch: ${{ matrix.rancher_config.branch }}
+
+      - name: Check Cypress results
+        if: steps.e2e.outputs.cypress-outcome != 'success'
+        run: |
+          echo "Cypress tests failed"
+          exit 1

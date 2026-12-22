@@ -150,7 +150,8 @@ Groups are defined in [`groups.json`](e2e/groups.json): a group name mapped to t
 Before any e2e job starts, [`e2e-groups.sh`](../.github/scripts/e2e-groups.sh) checks that every spec
 under `cypress/e2e/tests` (except `setup` and `global-ui`) is in exactly one group. A spec in no
 group would never run in CI, and a spec in two groups would run twice. Either case shows a
-warning on the spec and fails the workflow. Run it locally with:
+warning on the spec and fails the `read-e2e-groups` job, so no e2e job starts. Run it locally (it
+works with the bash 3.2 shipped with macOS, and needs `jq`) with:
 
 ```bash
 ./.github/scripts/e2e-groups.sh cypress/e2e/groups.json
@@ -161,7 +162,9 @@ per Rancher version.
 
 #### Retries
 
-Inside a job, Cypress retries a failing test up to 3 times. On top of that, when a `Tests` run fails,
-[`retry-e2e-groups.yaml`](../.github/workflows/retry-e2e-groups.yaml) re-runs only the failed e2e
-group jobs, each on a fresh Rancher, up to 3 attempts in total. It doesn't retry when a non-e2e job
-(unit tests, lint) failed too.
+Inside a job, Cypress retries a failing test twice (3 attempts in all). On top of that, when a `Tests`
+run fails only because some e2e groups couldn't install k3s, Rancher or the AI agent (their `Run e2e
+tests` step failed), [`retry-e2e-groups.yaml`](../.github/workflows/retry-e2e-groups.yaml) re-runs
+those group jobs, each on a fresh runner, up to 3 attempts in total. It doesn't retry when a spec
+failed (the `Check Cypress results` step of a group failed), so a flaky spec isn't hidden by a
+re-run, nor when any other job (unit tests, lint, group check) failed.

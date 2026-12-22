@@ -22,7 +22,10 @@ jobs:
 
       - name: Read e2e groups
         id: groups
-        run: echo "groups=$(.github/scripts/e2e-groups.sh cypress/e2e/groups.json)" >> "$GITHUB_OUTPUT"
+        # Assigned first so a failing check fails this step (the exit code is lost inside `echo "...$(...)"`)
+        run: |
+          groups=$(.github/scripts/e2e-groups.sh cypress/e2e/groups.json)
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
 
   e2e-test:
     name: "e2e (${{ matrix.group }})"
@@ -39,9 +42,18 @@ jobs:
           fetch-depth: 1
 
       - name: Run e2e tests
+        id: e2e
         uses: ./.github/actions/e2e-tests
         with:
           group: ${{ matrix.group }}
+
+      # Kept out of the action so a failed job tells install failures (`Run e2e tests` fails) from
+      # spec failures (this step fails): retry-e2e-groups.sh only retries the former
+      - name: Check Cypress results
+        if: steps.e2e.outputs.cypress-outcome != 'success'
+        run: |
+          echo "Cypress tests failed"
+          exit 1
 
   unit-test:
     runs-on: ubuntu-latest

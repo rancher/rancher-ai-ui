@@ -1,8 +1,8 @@
 name: Retry e2e groups
 
-# Re-runs the failed e2e group jobs of a `Tests` run, each on a fresh Rancher, up to 3 attempts in total.
-# Cypress already retries single tests within a run; this covers whole-group failures such as a
-# Rancher/k3s install that didn't come up.
+# Re-runs the e2e group jobs of a `Tests` run whose k3s/Rancher/AI agent install didn't come up, each
+# on a fresh runner, up to 3 attempts in total. Spec failures are not retried here (Cypress already
+# retries single tests within a run), so a flaky spec stays visible: see retry-e2e-groups.sh.
 on:
   workflow_run:
     workflows: [Tests]

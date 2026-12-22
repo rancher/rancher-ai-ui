@@ -80,18 +80,13 @@ chmod 600 "$KUBECONFIG"
 
 kubectl wait --for=condition=Ready node --all --timeout=120s
 
-# The node can report Ready while the API server is still refusing connections, so wait for it too
-echo "Waiting for the k3s API server ..."
-for i in $(seq 1 60); do
-  if kubectl get --raw='/readyz' >/dev/null 2>&1; then
-    break
-  fi
-  if [ "$i" -eq 60 ]; then
-    echo "The k3s API server is not ready after 120s"
-    exit 1
-  fi
-  sleep 2
-done
+# The node can report Ready while k3s is still starting up (the API server may drop connections
+# for a few seconds). Wait until k3s has rolled out its own system deployments: CoreDNS, and
+# Traefik, which also serves Rancher's ingress.
+echo "Waiting for the k3s system deployments ..."
+kubectl -n kube-system wait --for=create deploy/coredns deploy/traefik --timeout=5m
+kubectl -n kube-system rollout status deploy/coredns --timeout=5m
+kubectl -n kube-system rollout status deploy/traefik --timeout=5m
 
 if ! command -v helm >/dev/null 2>&1; then
   echo ""
@@ -107,17 +102,7 @@ fi
 
 echo ""
 echo "Installing cert-manager ..."
-# Retried: the API server can still drop connections for a few seconds right after startup
-for i in $(seq 1 5); do
-  if kubectl apply -f https://github.com/jetstack/cert-manager/releases/download/v1.7.1/cert-manager.crds.yaml; then
-    break
-  fi
-  if [ "$i" -eq 5 ]; then
-    exit 1
-  fi
-  echo "Retrying in 5s ..."
-  sleep 5
-done
+kubectl apply -f https://github.com/jetstack/cert-manager/releases/download/v1.7.1/cert-manager.crds.yaml
 helm repo add jetstack https://charts.jetstack.io
 helm repo update
 helm install cert-manager jetstack/cert-manager \
@@ -170,16 +155,15 @@ until echo "200 301 302" | grep -qw "$(curl --insecure -s -m 5 -o /dev/null -w '
 done
 
 echo ""
-echo "Waiting for rancher-webhook to be running ..."
-okay=0
-while [ $okay -lt 30 ]; do
-  if kubectl -n $RANCHER_NAMESPACE get po -l app=rancher-webhook 2>/dev/null | grep -q '1/1.*Running'; then
-    break
-  fi
-  echo "Webhook not ready, checking again in 10s ..."
-  okay=$((okay + 1))
-  sleep 10
-done
+echo "Waiting for rancher-webhook to be ready ..."
+# Rancher installs the webhook chart itself once it is up. Fail here if it never gets ready: every
+# later write (namespaces, the AI agent chart, the UIPlugin) goes through its admission webhooks.
+if ! kubectl -n $RANCHER_NAMESPACE wait --for=create deploy/rancher-webhook --timeout=10m ||
+   ! kubectl -n $RANCHER_NAMESPACE rollout status deploy/rancher-webhook --timeout=10m; then
+  echo "rancher-webhook is not ready"
+  kubectl -n $RANCHER_NAMESPACE get pods || true
+  exit 1
+fi
 
 # Namespace the developer-load UIPlugin CR lives in (created by the extension setup).
 kubectl create namespace cattle-ui-plugin-system --dry-run=client -o yaml | kubectl apply -f -
