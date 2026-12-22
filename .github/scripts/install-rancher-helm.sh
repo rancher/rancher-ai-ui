@@ -80,6 +80,17 @@ chmod 600 "$KUBECONFIG"
 
 kubectl wait --for=condition=Ready node --all --timeout=120s
 
+# The node can report Ready while k3s is still starting up (the API server may drop connections
+# for a few seconds). Wait until k3s has rolled out its own system deployments: CoreDNS, and
+# Traefik, which also serves Rancher's ingress.
+# Wait for one named resource per `kubectl wait --for=create` call: with several names, kubectl
+# exits at once with NotFound when they are all still missing instead of waiting for them.
+echo "Waiting for the k3s system deployments ..."
+for DEPLOYMENT in coredns traefik; do
+  kubectl -n kube-system wait --for=create "deploy/${DEPLOYMENT}" --timeout=5m
+  kubectl -n kube-system rollout status "deploy/${DEPLOYMENT}" --timeout=5m
+done
+
 if ! command -v helm >/dev/null 2>&1; then
   echo ""
   echo "Installing helm ..."
@@ -147,16 +158,15 @@ until echo "200 301 302" | grep -qw "$(curl --insecure -s -m 5 -o /dev/null -w '
 done
 
 echo ""
-echo "Waiting for rancher-webhook to be running ..."
-okay=0
-while [ $okay -lt 30 ]; do
-  if kubectl -n $RANCHER_NAMESPACE get po -l app=rancher-webhook 2>/dev/null | grep -q '1/1.*Running'; then
-    break
-  fi
-  echo "Webhook not ready, checking again in 10s ..."
-  okay=$((okay + 1))
-  sleep 10
-done
+echo "Waiting for rancher-webhook to be ready ..."
+# Rancher installs the webhook chart itself once it is up. Fail here if it never gets ready: every
+# later write (namespaces, the AI agent chart, the UIPlugin) goes through its admission webhooks.
+if ! kubectl -n $RANCHER_NAMESPACE wait --for=create deploy/rancher-webhook --timeout=10m ||
+   ! kubectl -n $RANCHER_NAMESPACE rollout status deploy/rancher-webhook --timeout=10m; then
+  echo "rancher-webhook is not ready"
+  kubectl -n $RANCHER_NAMESPACE get pods || true
+  exit 1
+fi
 
 # Namespace the developer-load UIPlugin CR lives in (created by the extension setup).
 kubectl create namespace cattle-ui-plugin-system --dry-run=client -o yaml | kubectl apply -f -

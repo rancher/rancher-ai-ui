@@ -30,7 +30,20 @@ jobs:
         with:
           fetch-depth: 1
 
-      - uses: ./.github/actions/e2e-tests
+      - name: Run e2e tests
+        id: e2e
+        uses: ./.github/actions/e2e-tests
         with:
           rancher_tag: ${{ matrix.rancher_config.tag }}
           rancher_branch: ${{ matrix.rancher_config.branch }}
+
+      - name: Check test results
+        run: |
+          if [ "$TESTS_OUTCOME" != 'success' ]; then
+            echo "Tests failed"
+            exit 1
+          fi
+
+          echo "Tests passed"
+        env:
+          TESTS_OUTCOME: ${{ steps.e2e.outputs.tests-outcome }}

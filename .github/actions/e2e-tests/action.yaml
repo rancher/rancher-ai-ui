@@ -10,6 +10,18 @@ inputs:
     description: 'Rancher branch to use (e.g., master, release-2.15)'
     required: false
     default: 'master'
+  group:
+    description: 'Group from cypress/e2e/groups.json to run after the setup spec. Empty runs the whole suite (yarn e2e)'
+    required: false
+    default: ''
+
+# The action itself only fails when the environment (k3s, Rancher, AI agent, extension) could not be
+# installed. Test failures are reported through `tests-outcome`: the calling job fails on it in its
+# own step, so a failed job shows whether the install or the tests failed.
+outputs:
+  tests-outcome:
+    description: 'Outcome of the test run: success, failure, or empty when the install failed before it'
+    value: ${{ steps.tests.outcome }}
 
 runs:
   using: 'composite'
@@ -42,26 +54,42 @@ runs:
       shell: bash
 
     - name: Run Cypress tests
-      id: cypress
+      id: tests
       continue-on-error: true
-      run: yarn e2e --browser chrome
+      run: |
+        if [ -z "$GROUP" ]; then
+          yarn e2e --browser chrome
+        else
+          SPEC=$(jq -r --arg group "$GROUP" '.groups[$group] | join(",")' cypress/e2e/groups.json)
+          # Two runs so the setup spec always goes first; a custom --spec list doesn't keep that order
+          yarn cypress:run --browser chrome --spec "cypress/e2e/tests/setup/**/*.spec.ts"
+          TEST_SKIP=setup,global-ui yarn cypress:run --browser chrome --spec "$SPEC"
+        fi
       shell: bash
       env:
+        GROUP: ${{ inputs.group }}
         TEST_USERNAME: admin
         CATTLE_BOOTSTRAP_PASSWORD: password
+        TEST_PASSWORD: password
         TEST_BASE_URL: https://127.0.0.1.sslip.io/dashboard
         API: https://127.0.0.1.sslip.io
         TEST_TIMEOUT: '60000'
 
     - name: Extension catalog server log on failure
-      if: steps.cypress.outcome != 'success'
+      if: failure() || steps.tests.outcome == 'failure'
       run: cat serve-pkgs.log || true
       shell: bash
 
+    # Also on install failures, to tell why Rancher, its webhook or the AI agent did not come up
     - name: Collect Rancher logs on failure
-      if: steps.cypress.outcome != 'success'
+      if: failure() || steps.tests.outcome == 'failure'
       run: |
+        sudo systemctl status k3s --no-pager || true
+        sudo journalctl -u k3s --no-pager | tail -n 200 || true
         kubectl get pods -A || true
+        kubectl -n cattle-system describe deploy/rancher-webhook || true
+        kubectl -n cattle-system logs -l app=rancher-webhook --all-containers --tail=-1 --prefix || true
+        kubectl -n cattle-ai-agent-system describe pods || true
         kubectl get uiplugins.catalog.cattle.io -A -o yaml || true
         kubectl -n cattle-ai-agent-system logs -l app=rancher-ai-agent --all-containers --tail=-1 --prefix || true
         kubectl -n cattle-system logs -l app=rancher --all-containers --tail=-1 || true
@@ -70,24 +98,17 @@ runs:
         KUBECONFIG: ${{ github.workspace }}/kubeconfig.yaml
 
     - name: Upload videos on failure
-      if: steps.cypress.outcome != 'success'
+      if: steps.tests.outcome == 'failure'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: cypress-videos
+        name: cypress-videos${{ inputs.group && format('-{0}', inputs.group) || '' }}
         path: cypress/videos
         retention-days: 7
 
     - name: Upload screenshots on failure
-      if: steps.cypress.outcome != 'success'
+      if: steps.tests.outcome == 'failure'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: cypress-screenshots
+        name: cypress-screenshots${{ inputs.group && format('-{0}', inputs.group) || '' }}
         path: cypress/screenshots
         retention-days: 7
-
-    - name: Check failed tests
-      if: steps.cypress.outcome != 'success'
-      run: |
-        echo "Cypress tests failed"
-        exit 1
-      shell: bash

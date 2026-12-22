@@ -1,0 +1,27 @@
+{
+  "specs": "cypress/e2e/tests/**/*.spec.ts",
+  "exclude": [
+    "cypress/e2e/tests/setup/**",
+    "cypress/e2e/tests/global-ui/**"
+  ],
+  "groups": {
+    "chat": [
+      "cypress/e2e/tests/features/chat/chat.spec.ts"
+    ],
+    "chat-message-misc": [
+      "cypress/e2e/tests/features/chat/chat-*.spec.ts",
+      "cypress/e2e/tests/features/message/**/*.spec.ts"
+    ],
+    "history-context-multi-agent": [
+      "cypress/e2e/tests/features/history/**/*.spec.ts",
+      "cypress/e2e/tests/features/context/**/*.spec.ts",
+      "cypress/e2e/tests/features/multi-agent/**/*.spec.ts"
+    ],
+    "settings-console-misc": [
+      "cypress/e2e/tests/features/console/**/*.spec.ts",
+      "cypress/e2e/tests/features/*.spec.ts",
+      "cypress/e2e/tests/features/settings/settings-*.spec.ts",
+      "cypress/e2e/tests/features/settings/settings.spec.ts"
+    ]
+  }
+}
