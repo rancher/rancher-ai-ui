@@ -97,7 +97,7 @@ TEST_SKIP=setup,global-ui TEST_PASSWORD=${rancher-password} KUBECONFIG_PATH=$YOU
 
 # Run a single CI group (see CI)
 TEST_SKIP=setup,global-ui TEST_PASSWORD=${rancher-password} KUBECONFIG_PATH=$YOUR_KUBECONFIG_PATH \
-  yarn cypress:run --spec "$(jq -r '.chat | join(",")' cypress/e2e/groups.json)"
+  yarn cypress:run --spec "$(jq -r '.groups.chat | join(",")' cypress/e2e/groups.json)"
 ```
 
 ## Environment variables
@@ -127,17 +127,25 @@ nothing. In each job the setup spec runs first, then the group's specs.
 
 #### Groups
 
-Groups are defined in [`groups.json`](e2e/groups.json): a group name mapped to the spec globs it runs.
+Groups are defined in [`groups.json`](e2e/groups.json). `groups` maps each group name to the spec
+globs it runs; `specs` and `exclude` say which spec files must be in a group (see Group check).
 
 ```json
 {
-  "chat": [
-    "cypress/e2e/tests/features/chat/chat.spec.ts"
+  "specs": "cypress/e2e/tests/**/*.spec.ts",
+  "exclude": [
+    "cypress/e2e/tests/setup/**",
+    "cypress/e2e/tests/global-ui/**"
   ],
-  "chat-message-misc": [
-    "cypress/e2e/tests/features/chat/chat-*.spec.ts",
-    "cypress/e2e/tests/features/message/**/*.spec.ts"
-  ]
+  "groups": {
+    "chat": [
+      "cypress/e2e/tests/features/chat/chat.spec.ts"
+    ],
+    "chat-message-misc": [
+      "cypress/e2e/tests/features/chat/chat-*.spec.ts",
+      "cypress/e2e/tests/features/message/**/*.spec.ts"
+    ]
+  }
 }
 ```
 
@@ -147,14 +155,15 @@ Groups are defined in [`groups.json`](e2e/groups.json): a group name mapped to t
 
 #### Group check
 
-Before any e2e job starts, [`e2e-groups.sh`](../.github/scripts/e2e-groups.sh) checks that every spec
-under `cypress/e2e/tests` (except `setup` and `global-ui`) is in exactly one group. A spec in no
+Before any e2e job starts, [`test-groups.sh`](../.github/scripts/test-groups.sh) checks that every
+file matched by `specs` (and not by `exclude`) is in exactly one group. `setup` runs first in every
+job and `global-ui` is the screenshot suite, so neither is grouped. A spec in no
 group would never run in CI, and a spec in two groups would run twice. Either case shows a
 warning on the spec and fails the `read-e2e-groups` job, so no e2e job starts. Run it locally (it
 works with the bash 3.2 shipped with macOS, and needs `jq`) with:
 
 ```bash
-./.github/scripts/e2e-groups.sh cypress/e2e/groups.json
+./.github/scripts/test-groups.sh cypress/e2e/groups.json
 ```
 
 The nightly `Compatibility` workflow doesn't use the groups: it runs the whole suite in a single job
@@ -166,5 +175,7 @@ Inside a job, Cypress retries a failing test twice (3 attempts in all). On top o
 run fails only because some e2e groups couldn't install k3s, Rancher or the AI agent (their `Run e2e
 tests` step failed), [`retry-e2e-groups.yaml`](../.github/workflows/retry-e2e-groups.yaml) re-runs
 those group jobs, each on a fresh runner, up to 3 attempts in total. It doesn't retry when a spec
-failed (the `Check Cypress results` step of a group failed), so a flaky spec isn't hidden by a
-re-run, nor when any other job (unit tests, lint, group check) failed.
+failed (the `Check test results` step of a group failed), so a flaky spec isn't hidden by a
+re-run, nor when any other job (unit tests, lint, group check) failed. The decision is made by
+[`retry-failed-jobs.sh`](../.github/scripts/retry-failed-jobs.sh), which takes the job name prefix
+and the tests step name as arguments.

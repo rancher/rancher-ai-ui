@@ -16,12 +16,12 @@ inputs:
     default: ''
 
 # The action itself only fails when the environment (k3s, Rancher, AI agent, extension) could not be
-# installed. Cypress failures are reported through `cypress-outcome`: the calling job fails on it in
-# its own step, so a failed job shows whether the install or the specs failed.
+# installed. Test failures are reported through `tests-outcome`: the calling job fails on it in its
+# own step, so a failed job shows whether the install or the tests failed.
 outputs:
-  cypress-outcome:
-    description: 'Outcome of the Cypress run: success, failure, or empty when the install failed before it'
-    value: ${{ steps.cypress.outcome }}
+  tests-outcome:
+    description: 'Outcome of the test run: success, failure, or empty when the install failed before it'
+    value: ${{ steps.tests.outcome }}
 
 runs:
   using: 'composite'
@@ -54,13 +54,13 @@ runs:
       shell: bash
 
     - name: Run Cypress tests
-      id: cypress
+      id: tests
       continue-on-error: true
       run: |
         if [ -z "$GROUP" ]; then
           yarn e2e --browser chrome
         else
-          SPEC=$(jq -r --arg group "$GROUP" '.[$group] | join(",")' cypress/e2e/groups.json)
+          SPEC=$(jq -r --arg group "$GROUP" '.groups[$group] | join(",")' cypress/e2e/groups.json)
           # Two runs so the setup spec always goes first; a custom --spec list doesn't keep that order
           yarn cypress:run --browser chrome --spec "cypress/e2e/tests/setup/**/*.spec.ts"
           TEST_SKIP=setup,global-ui yarn cypress:run --browser chrome --spec "$SPEC"
@@ -76,13 +76,13 @@ runs:
         TEST_TIMEOUT: '60000'
 
     - name: Extension catalog server log on failure
-      if: failure() || steps.cypress.outcome == 'failure'
+      if: failure() || steps.tests.outcome == 'failure'
       run: cat serve-pkgs.log || true
       shell: bash
 
     # Also on install failures, to tell why Rancher, its webhook or the AI agent did not come up
     - name: Collect Rancher logs on failure
-      if: failure() || steps.cypress.outcome == 'failure'
+      if: failure() || steps.tests.outcome == 'failure'
       run: |
         sudo systemctl status k3s --no-pager || true
         sudo journalctl -u k3s --no-pager | tail -n 200 || true
@@ -98,7 +98,7 @@ runs:
         KUBECONFIG: ${{ github.workspace }}/kubeconfig.yaml
 
     - name: Upload videos on failure
-      if: steps.cypress.outcome == 'failure'
+      if: steps.tests.outcome == 'failure'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: cypress-videos${{ inputs.group && format('-{0}', inputs.group) || '' }}
@@ -106,7 +106,7 @@ runs:
         retention-days: 7
 
     - name: Upload screenshots on failure
-      if: steps.cypress.outcome == 'failure'
+      if: steps.tests.outcome == 'failure'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: cypress-screenshots${{ inputs.group && format('-{0}', inputs.group) || '' }}

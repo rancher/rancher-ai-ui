@@ -24,7 +24,7 @@ jobs:
         id: groups
         # Assigned first so a failing check fails this step (the exit code is lost inside `echo "...$(...)"`)
         run: |
-          groups=$(.github/scripts/e2e-groups.sh cypress/e2e/groups.json)
+          groups=$(.github/scripts/test-groups.sh cypress/e2e/groups.json)
           echo "groups=$groups" >> "$GITHUB_OUTPUT"
 
   e2e-test:
@@ -48,11 +48,11 @@ jobs:
           group: ${{ matrix.group }}
 
       # Kept out of the action so a failed job tells install failures (`Run e2e tests` fails) from
-      # spec failures (this step fails): retry-e2e-groups.sh only retries the former
+      # spec failures (this step fails): retry-failed-jobs.sh only retries the former
       - name: Check test results
-        if: steps.e2e.outputs.cypress-outcome != 'success'
+        if: steps.e2e.outputs.tests-outcome != 'success'
         run: |
-          echo "Cypress tests failed"
+          echo "Tests failed"
           exit 1
 
   unit-test:

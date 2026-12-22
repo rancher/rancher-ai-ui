@@ -2,7 +2,7 @@ name: Retry e2e groups
 
 # Re-runs the e2e group jobs of a `Tests` run whose k3s/Rancher/AI agent install didn't come up, each
 # on a fresh runner, up to 3 attempts in total. Spec failures are not retried here (Cypress already
-# retries single tests within a run), so a flaky spec stays visible: see retry-e2e-groups.sh.
+# retries single tests within a run), so a flaky spec stays visible: see retry-failed-jobs.sh.
 on:
   workflow_run:
     workflows: [Tests]
@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 1
 
       - name: Re-run failed e2e groups
-        run: .github/scripts/retry-e2e-groups.sh ${{ github.event.workflow_run.id }} ${{ github.event.workflow_run.run_attempt }}
+        run: .github/scripts/retry-failed-jobs.sh ${{ github.event.workflow_run.id }} ${{ github.event.workflow_run.run_attempt }} 'e2e (' 'Check test results'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
