@@ -39,6 +39,14 @@ describe('AI Assistant Configuration', () => {
 
   describe('AI Provider section', () => {
     beforeEach(() => {
+      // Restore initial AI Assistant settings if this is a retry
+      if (Cypress.currentRetry > 0) {
+        cy.updateAiAssistantConfigs({
+          ACTIVE_LLM:     initValues.llm,
+          GOOGLE_API_KEY: initValues.apiKey
+        });
+      }
+
       cy.waitForAIAgentRollout();
       settingsPage.goTo();
       settingsPage.waitForPage();
