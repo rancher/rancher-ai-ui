@@ -51,11 +51,13 @@ import {
   formatPlanning
 } from '../utils/format';
 import { validateUrl } from '../utils/url';
+import { isSingleMessageContext } from '../utils/upload';
 import { downloadFile } from '@shell/utils/download';
 import { useContextComposable } from './useContextComposable';
 import { useAIAgentApiComposable } from './useAIAgentApiComposable';
 import { useToolsComposable } from './useToolsComposable';
 import { useLocalStorageComposable } from './useLocalStorageComposable';
+import { useInputComposable } from './useInputComposable';
 import AuthenticationHandler from '../handlers/authentication';
 import Notifications from '../handlers/notification';
 
@@ -90,6 +92,7 @@ export function useChatMessageComposable(
   const { selectContext, selectedContext } = useContextComposable();
   const { toolsSelector } = useToolsComposable();
   const { refreshMcpAuthenticationToken, fetchUIToolsCalls, fetchChatUsage } = useAIAgentApiComposable();
+  const { clearConsoleWarnings } = useInputComposable();
 
   const principal = store.getters['rancher/byId'](NORMAN.PRINCIPAL, store.getters['auth/principalId']) || {};
 
@@ -181,6 +184,8 @@ export function useChatMessageComposable(
   }
 
   function sendMessage(msg: string | Message, ws: WebSocket) {
+    clearConsoleWarnings();
+
     let role = Role.User;
 
     let summaryContent = '';
@@ -210,6 +215,11 @@ export function useChatMessageComposable(
       tools:   toolsSelector.value,
       labels
     }));
+
+    // Snapshots and uploaded content are attached to a single message only
+    (selectedContext.value || [])
+      .filter(isSingleMessageContext)
+      .forEach((c) => store.commit(`${ PRODUCT_NAME }/context/remove`, c.tag));
 
     const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };
 
