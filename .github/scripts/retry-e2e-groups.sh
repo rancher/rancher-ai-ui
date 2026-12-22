@@ -4,7 +4,7 @@
 # (k3s, Rancher, AI agent, extension): the `Run e2e tests` step failed before Cypress ran.
 #
 # Does nothing when any other job failed, or when an e2e group failed its specs (its
-# `Check Cypress results` step failed): Cypress already retried those tests, and re-running the
+# `Check test results` step failed): Cypress already retried those tests, and re-running the
 # group on a fresh install would hide a flaky or broken spec.
 #
 # Usage: retry-e2e-groups.sh <RUN_ID> <ATTEMPT>
@@ -15,7 +15,7 @@ set -euo pipefail
 RUN_ID=$1
 ATTEMPT=$2
 
-CYPRESS_STEP='Check Cypress results'
+CYPRESS_STEP='Check test results'
 
 # One line per failed job: "<job name>\t<failed step names, comma separated>"
 failed=$(gh run view "$RUN_ID" --attempt "$ATTEMPT" --json jobs \

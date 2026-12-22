@@ -49,7 +49,7 @@ jobs:
 
       # Kept out of the action so a failed job tells install failures (`Run e2e tests` fails) from
       # spec failures (this step fails): retry-e2e-groups.sh only retries the former
-      - name: Check Cypress results
+      - name: Check test results
         if: steps.e2e.outputs.cypress-outcome != 'success'
         run: |
           echo "Cypress tests failed"
