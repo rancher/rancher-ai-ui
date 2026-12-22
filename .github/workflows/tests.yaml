@@ -50,10 +50,15 @@ jobs:
       # Kept out of the action so a failed job tells install failures (`Run e2e tests` fails) from
       # spec failures (this step fails): retry-failed-jobs.sh only retries the former
       - name: Check test results
-        if: steps.e2e.outputs.tests-outcome != 'success'
         run: |
-          echo "Tests failed"
-          exit 1
+          if [ "$TESTS_OUTCOME" != 'success' ]; then
+            echo "Tests failed"
+            exit 1
+          fi
+
+          echo "Tests passed"
+        env:
+          TESTS_OUTCOME: ${{ steps.e2e.outputs.tests-outcome }}
 
   unit-test:
     runs-on: ubuntu-latest
