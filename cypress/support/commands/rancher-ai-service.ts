@@ -83,6 +83,18 @@ Cypress.Commands.add('uninstallRancherAIService', () => {
 });
 
 /**
+ * Waits for the rancher-ai-agent deployment rollout to complete, e.g. after a restart or after saving settings,
+ * which redeploys it. Loading the settings page while it is down sends the browser to Rancher's "Network Error" page.
+ */
+Cypress.Commands.add('waitForAIAgentRollout', () => {
+  return resolveKubeconfig().then((kubeconfig) => {
+    const cmd = `kubectl rollout status deployment/rancher-ai-agent -n cattle-ai-agent-system --timeout=300s --kubeconfig=${ kubeconfig }`;
+
+    cy.task<ExecResult>('execCommand', cmd, { timeout: 330000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
+  });
+});
+
+/**
  * Redeploys the rancher-ai-agent deployment (rollout restart), keeping the Helm release installed.
  */
 Cypress.Commands.add('redeployRancherAIAgent', (args: { waitForAIServiceReady?: boolean } = { waitForAIServiceReady: true }) => {
@@ -92,7 +104,7 @@ Cypress.Commands.add('redeployRancherAIAgent', (args: { waitForAIServiceReady?: 
     cy.task<ExecResult>('execCommand', `kubectl rollout restart ${ deployment }`, { timeout: 30000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
 
     if (args.waitForAIServiceReady) {
-      cy.task<ExecResult>('execCommand', `kubectl rollout status ${ deployment } --timeout=300s`, { timeout: 330000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
+      cy.waitForAIAgentRollout();
     }
   });
 });
@@ -116,7 +128,7 @@ Cypress.Commands.add('restoreRancherAIAgentDeployment', (args: InstallRancherAIS
     cy.task<ExecResult>('execCommand', `helm upgrade ai-agent ./rancher-ai-agent/chart/agent -n cattle-ai-agent-system --reuse-values --kubeconfig=${ kubeconfig }`, { timeout: 120000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
 
     if (args.waitForAIServiceReady) {
-      cy.task<ExecResult>('execCommand', `kubectl rollout status deployment/rancher-ai-agent -n cattle-ai-agent-system --timeout=300s --kubeconfig=${ kubeconfig }`, { timeout: 330000 }).then((result) => expect(result.exitCode, result.stderr).to.eq(0));
+      cy.waitForAIAgentRollout();
     }
   });
 });
@@ -184,45 +196,12 @@ Cypress.Commands.add('updateAiAssistantConfigs', (data: Record<string, string>) 
           cy.log(`Deployment rollout initiated: ${ result.stdout }`);
         });
 
-        // Wait for rollout to complete (timeout 300s)
-        const waitCmd = `kubectl rollout status deployment/rancher-ai-agent -n cattle-ai-agent-system --timeout=300s --kubeconfig=${ kubeconfig }`;
-
         cy.log('Waiting for pod to be active...');
-        cy.task<ExecResult>('execCommand', waitCmd, { timeout: 330000 }).then((result) => {
-          expect(result.exitCode, result.stderr).to.eq(0);
-          cy.log(`Pod is ready: ${ result.stdout }`);
-        });
+        cy.waitForAIAgentRollout();
 
         // Wait a bit more to ensure the pod is fully ready
         cy.wait(2000);
       });
     });
   });
-});
-
-/**
- * Waits for the AI agent REST API to answer again, e.g. after saving settings restarts the agent.
- * Loading the settings page while it is down sends the browser to Rancher's "Network Error" page.
- */
-Cypress.Commands.add('waitForAIAgentAPI', () => {
-  // The agent authenticates its API with the user's session cookie, so poll it with `cy.request` (which sends
-  // the browser cookies) instead of `kubectl get --raw` (the service proxy can't forward the cookie: always 401)
-  const url = rancherApiUrl(`${ Cypress.expose('chatServiceProxyPath') }/settings`);
-  const deadline = Date.now() + 120000;
-
-  const poll = (): Cypress.Chainable<any> => cy.request({
-    url,
-    failOnStatusCode: false,
-    log:              false
-  }).then((resp) => {
-    if (resp.status === 200) {
-      return;
-    }
-
-    expect(Date.now() < deadline, `AI agent API ready (last status ${ resp.status })`).to.equal(true);
-
-    return cy.wait(2000, { log: false }).then(poll);
-  });
-
-  return poll();
 });
