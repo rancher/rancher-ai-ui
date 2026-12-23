@@ -1,5 +1,5 @@
 import semver from 'semver';
-import { computed, onMounted, ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { CONFIG_MAP } from '@shell/config/types';
 import { AGENT_NAMESPACE, RANCHER_AI_UI_LABELS, TOOLS_CONFIG_NAME } from '../product';
@@ -27,22 +27,41 @@ const toolsRequiredAction = ref<ToolsDefinitionActionType>(ToolsDefinitionAction
 export function useToolsComposable() {
   const store = useStore();
 
-  const toolsConfigMap = computed(() => store.getters['management/byId'](CONFIG_MAP, `${ AGENT_NAMESPACE }/${ TOOLS_CONFIG_NAME }`));
+  /**
+   * Fetch the UI tools ConfigMap on demand.
+   * The store may unload the resource while navigating, so 'find' is used to return the cached object or refetch it.
+   */
+  async function fetchToolsConfigMap() {
+    return await store.dispatch('management/find', {
+      type: CONFIG_MAP,
+      id:   `${ AGENT_NAMESPACE }/${ TOOLS_CONFIG_NAME }`
+    });
+  }
 
   /**
-   * Tools selector based on the tools configuration,
+   * Resolve the tools selector based on the tools configuration,
    * filtering tools based on Rancher version compatibility.
    */
-  const toolsSelector = computed(() => {
+  async function getToolsSelector(): Promise<{ name: string; tools: string[] } | undefined> {
     // Disable tools if create or update action is needed to prevent usage of outdated tools
     if (toolsRequiredAction.value !== ToolsDefinitionActionType.None) {
+      return undefined;
+    }
+
+    let configMap;
+
+    try {
+      configMap = await fetchToolsConfigMap();
+    } catch (err) {
+      warn('Failed to fetch UI Tools Config ConfigMap:', { err });
+
       return undefined;
     }
 
     let configs = {} as UIToolsConfigs;
 
     try {
-      configs = JSON.parse(toolsConfigMap.value?.data?.config || '{}');
+      configs = JSON.parse(configMap?.data?.config || '{}');
     } catch (err) {
       warn('Failed to parse UI Tools Config ConfigMap data:', { err });
     }
@@ -54,20 +73,17 @@ export function useToolsComposable() {
     return {
       name:  TOOLS_CONFIG_NAME,
       tools: configs.tools
-        .filter((tool: UITool) => !tool.metadata[RANCHER_VERSION_KEY] || semver.satisfies(getRancherVersion(), tool.metadata[RANCHER_VERSION_KEY]))
+        .filter((tool: UITool) => !tool.metadata?.[RANCHER_VERSION_KEY] || semver.satisfies(getRancherVersion(), tool.metadata[RANCHER_VERSION_KEY]))
         .map((tool: UITool) => tool.name)
     };
-  });
+  }
 
   async function detectToolsDefinitionAction() {
     let configMap;
 
     // First, check if the ConfigMap exists.
     try {
-      configMap = await store.dispatch('management/find', {
-        type: CONFIG_MAP,
-        id:   `${ AGENT_NAMESPACE }/${ TOOLS_CONFIG_NAME }`
-      });
+      configMap = await fetchToolsConfigMap();
     } catch (err) { // eslint-disable-line no-unused-vars
       toolsRequiredAction.value = ToolsDefinitionActionType.Create;
 
@@ -157,11 +173,25 @@ export function useToolsComposable() {
   }
 
   async function updateToolsDefinition(): Promise<ToolsDefinitionActionResult> {
+    let toolsConfigMap;
+
+    try {
+      toolsConfigMap = await fetchToolsConfigMap();
+    } catch (err) {
+      warn('Failed to fetch UI Tools Config ConfigMap:', { err });
+
+      return {
+        action:  ToolsDefinitionActionType.Update,
+        success: false,
+        message: err as string
+      };
+    }
+
     // Extract current tools and config from ConfigMap data (parse JSON strings)
     let configs = {} as UIToolsConfigs;
 
     try {
-      configs = JSON.parse(toolsConfigMap.value?.data?.config || '{}');
+      configs = JSON.parse(toolsConfigMap?.data?.config || '{}');
     } catch (err) {
       warn('Failed to parse UI Tools Config ConfigMap data:', { err });
 
@@ -277,7 +307,7 @@ export function useToolsComposable() {
       }
     }
 
-    toolsConfigMap.value.data = {
+    toolsConfigMap.data = {
       config: JSON.stringify({
         config: newConfig,
         tools:  newTools
@@ -285,9 +315,9 @@ export function useToolsComposable() {
     };
 
     try {
-      await toolsConfigMap.value.save();
+      await toolsConfigMap.save();
     } catch (err) {
-      warn(`Unable to update UI Tools Config ConfigMap ${ toolsConfigMap.value.metadata.name }: `, { err });
+      warn(`Unable to update UI Tools Config ConfigMap ${ toolsConfigMap.metadata.name }: `, { err });
 
       return {
         action:  ToolsDefinitionActionType.Update,
@@ -337,7 +367,7 @@ export function useToolsComposable() {
   });
 
   return {
-    toolsSelector,
+    getToolsSelector,
     toolsRequiredAction,
     publishToolsDefinition
   };

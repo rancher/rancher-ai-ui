@@ -88,7 +88,7 @@ export function useChatMessageComposable(
 
   const storage = useLocalStorageComposable();
   const { selectContext, selectedContext } = useContextComposable();
-  const { toolsSelector } = useToolsComposable();
+  const { getToolsSelector } = useToolsComposable();
   const { refreshMcpAuthenticationToken, fetchUIToolsCalls, fetchChatUsage } = useAIAgentApiComposable();
 
   const principal = store.getters['rancher/byId'](NORMAN.PRINCIPAL, store.getters['auth/principalId']) || {};
@@ -180,7 +180,7 @@ export function useChatMessageComposable(
     ws.send(value);
   }
 
-  function sendMessage(msg: string | Message, ws: WebSocket) {
+  async function sendMessage(msg: string | Message, ws: WebSocket) {
     let role = Role.User;
 
     let summaryContent = '';
@@ -203,15 +203,21 @@ export function useChatMessageComposable(
       source = msg.source;
     } else { /* msg is type of string */ }
 
+    const context = selectedContext.value;
+    const agent = agentName.value;
+
+    // Resolve tools at send time: the tools ConfigMap may have been unloaded from the store while navigating
+    const tools = await getToolsSelector();
+
     wsSend(ws, formatWSInputMessage({
-      prompt:  messageContent,
-      context: selectedContext.value,
-      agent:   agentName.value,
-      tools:   toolsSelector.value,
+      prompt: messageContent,
+      context,
+      agent,
+      tools,
       labels
     }));
 
-    const agentMetadata = { agent: agents.value.find((a) => a.name === agentName.value) || {} as Agent };
+    const agentMetadata = { agent: agents.value.find((a) => a.name === agent) || {} as Agent };
 
     addMessage({
       role,
@@ -490,7 +496,7 @@ export function useChatMessageComposable(
     return true;
   }
 
-  function onopen(event: { target: WebSocket }) {
+  async function onopen(event: { target: WebSocket }) {
     const ws = event.target;
 
     if (!ws) {
@@ -499,7 +505,7 @@ export function useChatMessageComposable(
 
     // A message is in the message box, send it immediately when WS connection is established
     if (messageBox.value) {
-      sendMessage(messageBox.value, ws);
+      await sendMessage(messageBox.value, ws);
     }
   }
 
@@ -580,8 +586,10 @@ export function useChatMessageComposable(
 
     const welcomeMessage = getMessage(msgId);
 
+    const toolsSelector = await getToolsSelector();
+
     // Complete the welcome message with suggestions from tools call
-    if (!toolsSelector.value?.name) {
+    if (!toolsSelector?.name) {
       welcomeMessage.completed = true;
 
       setProcessingState({ phase: MessagePhase.Idle });
@@ -606,7 +614,7 @@ export function useChatMessageComposable(
         prompt,
         context: selectedContext.value,
         tools:   {
-          name:  toolsSelector.value.name,
+          name:  toolsSelector.name,
           tools: [ToolName.Suggestions]
         }
       });
