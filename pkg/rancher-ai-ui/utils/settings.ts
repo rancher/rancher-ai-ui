@@ -36,8 +36,6 @@ const REQUIRED_SETTINGS_BY_PROVIDER: Record<string, Settings[][]> = {
   [LLMProvider.Gemini]:        [[Settings.GOOGLE_API_KEY, Settings.GEMINI_MODEL]],
 };
 
-const AVAILABLE_LLM_PROVIDERS = Object.keys(REQUIRED_SETTINGS_BY_PROVIDER);
-
 type TranslateFn = (key: string, args?: Record<string, any>, raw?: boolean) => string; // eslint-disable-line no-unused-vars
 
 /**
@@ -69,7 +67,7 @@ export function validateSettings(t: TranslateFn, settings: Partial<SettingsFormD
 
   if (!requiredGroups) {
     return t('aiConfig.form.save.validation.invalidProvider', {
-      providers: [...AVAILABLE_LLM_PROVIDERS].sort().join(', '),
+      providers: Object.keys(REQUIRED_SETTINGS_BY_PROVIDER).sort().join(', '),
       provider:  settings[Settings.ACTIVE_CHATBOT],
     }, true);
   }

@@ -386,8 +386,10 @@ function applyAgentSettingsResourceUpdates(resource: any, updates: Record<string
   let changed = false;
 
   for (const [key, value] of Object.entries(updates)) {
-    if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== encode(value)) {
-      data[key] = encode(value);
+    const encodedValue = encode(value);
+
+    if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== encodedValue) {
+      data[key] = encodedValue;
       changed = true;
     }
   }
