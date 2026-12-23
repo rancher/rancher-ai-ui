@@ -504,6 +504,7 @@ onMounted(() => {
   <div
     v-if="props.readOnly"
     class="read-only-info"
+    data-testid="rancher-ai-ui-settings-ai-agent-settings-read-only"
   >
     <Banner
       class="m-0"

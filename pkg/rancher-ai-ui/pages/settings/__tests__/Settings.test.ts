@@ -7,6 +7,7 @@ import { shallowMount } from '@vue/test-utils';
 import { flushPromises } from '@vue/test-utils';
 import { useStore } from 'vuex';
 import { useShell } from '@shell/apis';
+// @ts-expect-error FIXME: no type declarations for the shell directives
 import cleanHtmlDirective from '@shell/directives/clean-html';
 import Settings from '../Settings.vue';
 import { SECRET, CONFIG_MAP, WORKLOAD_TYPES } from '@shell/config/types';
