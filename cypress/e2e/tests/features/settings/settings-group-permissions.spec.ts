@@ -11,7 +11,6 @@ describe('AI Assistant Configuration with group permissions', () => {
   const namespace = 'cattle-ai-agent-system';
 
   const username = `e2e-ai-group-user-${ Date.now() }`;
-  const password = Cypress.env('password');
   let userId = '';
 
   const initValues = {
@@ -23,6 +22,11 @@ describe('AI Assistant Configuration with group permissions', () => {
     llm:    'gemini',
     apiKey: 'group-user-api-key',
   };
+
+  const restoreSettings = () => cy.updateAiAssistantConfigs({
+    ACTIVE_LLM:     initValues.llm,
+    GOOGLE_API_KEY: initValues.apiKey
+  });
 
   before(() => {
     cy.login();
@@ -36,13 +40,15 @@ describe('AI Assistant Configuration with group permissions', () => {
     }).then((resp: any) => {
       userId = resp.body.id;
 
-      cy.createRancherResource('v1', 'secrets', {
-        type:     'secret',
-        metadata: {
-          namespace: 'cattle-local-user-passwords',
-          name:      userId
-        },
-        data: { password: btoa(password) }
+      cy.env(['password']).then(({ password }) => {
+        cy.createRancherResource('v1', 'secrets', {
+          type:     'secret',
+          metadata: {
+            namespace: 'cattle-local-user-passwords',
+            name:      userId
+          },
+          data: { password: btoa(password) }
+        });
       });
 
       cy.createRancherResource('v1', 'management.cattle.io.globalrolebindings', {
@@ -79,16 +85,33 @@ describe('AI Assistant Configuration with group permissions', () => {
     if (userId) {
       cy.deleteRancherResource('v1', 'management.cattle.io.users', userId, false);
     }
+
+    // The next specs expect the initial settings, also when this one fails halfway
+    restoreSettings();
   });
 
   beforeEach(() => {
-    cy.login(username, password);
+    // Restore initial AI Assistant settings if this is a retry; the user under test must not do it
+    if (Cypress.currentRetry > 0) {
+      cy.login();
+      restoreSettings();
+    }
+
+    cy.env(['password']).then(({ password }) => cy.login(username, password));
+
+    // The admin could save the settings anyway: make sure that the session belongs to the created user
+    cy.getRancherResource('v3', 'users?me=true').then((resp: any) => {
+      expect(resp.body.data[0].id).to.eq(userId);
+      expect(resp.body.data[0].username).to.eq(username);
+    });
+
     // Skip the release welcome dialog shown to new users
     cy.setUserPreference({
       'read-whatsnew': '"v99.0.0"',
       'seen-whatsnew': '"v99.0.0"'
     }, true);
 
+    cy.waitForAIAgentRollout();
     settingsPage.goTo();
     settingsPage.waitForPage();
   });
@@ -99,24 +122,28 @@ describe('AI Assistant Configuration with group permissions', () => {
 
     cy.intercept('PUT', `**/v1/secrets/${ namespace }/llm-secret`).as('saveSecret');
     cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('saveConfigMap');
+    cy.intercept('GET', '**/llm/gemini/models*').as('geminiModels');
 
     aiAgentSettings.checkExists();
     aiAgentSettings.llm(initValues.llm).isSelected();
 
     aiAgentSettings.llm(updatedValues.llm).select();
+    // The settings can be saved only once a model is selected
+    cy.wait('@geminiModels', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
     aiAgentSettings.apiKeyInput().clear().type(updatedValues.apiKey);
 
     settings.saveButton().click();
 
     new ApplySettingsPromptPo().confirm();
 
-    cy.wait('@saveSecret').its('response.statusCode').should('eq', 200);
-    cy.wait('@saveConfigMap').its('response.statusCode').should('eq', 200);
+    cy.wait('@saveSecret', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+    cy.wait('@saveConfigMap', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
-    settings.saveButton().should('contain.text', 'Saved');
+    settings.saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
     settings.saveError().should('not.exist');
 
     // Revisit the page to check if the settings were saved correctly
+    cy.waitForAIAgentRollout();
     settingsPage.goTo();
     settingsPage.waitForPage();
 
@@ -129,11 +156,17 @@ describe('AI Assistant Configuration with group permissions', () => {
     aiAgentSettings.apiKeyInput().clear().type(initValues.apiKey);
     aiAgentSettings.llm(initValues.llm).select();
 
+    cy.intercept('PUT', `**/v1/secrets/${ namespace }/llm-secret`).as('revertSecret');
+    cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('revertConfigMap');
+
     settings.saveButton().click();
 
     new ApplySettingsPromptPo().confirm();
 
-    settings.saveButton().should('contain.text', 'Saved');
+    cy.wait('@revertSecret', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+    cy.wait('@revertConfigMap', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+
+    settings.saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
     settings.saveError().should('not.exist');
   });
 });

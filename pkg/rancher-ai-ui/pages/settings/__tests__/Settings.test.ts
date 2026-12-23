@@ -1,7 +1,13 @@
+import fs from 'fs';
+import path from 'path';
+// @ts-expect-error FIXME: no type declarations for js-yaml
+import jsyaml from 'js-yaml';
+import IntlMessageFormat from 'intl-messageformat';
 import { shallowMount } from '@vue/test-utils';
 import { flushPromises } from '@vue/test-utils';
 import { useStore } from 'vuex';
 import { useShell } from '@shell/apis';
+import cleanHtmlDirective from '@shell/directives/clean-html';
 import Settings from '../Settings.vue';
 import { SECRET, CONFIG_MAP, WORKLOAD_TYPES } from '@shell/config/types';
 import { AGENT_NAMESPACE, AGENT_CONFIG_SECRET_NAME, AGENT_CONFIG_CONFIG_MAP_NAME, AGENT_NAME } from '../../../product';
@@ -552,13 +558,66 @@ describe('Settings.vue', () => {
       expect(secret.save).not.toHaveBeenCalled();
     });
 
-    // Renders the translation arguments, to check what the reported errors contain.
-    const translateWithArgs = (key: string, args?: Record<string, any>) => [key, ...Object.values(args || {}).map(String)].join(' ');
+    const translationsPath = path.resolve(__dirname, '../../../l10n/en-us.yaml'); // eslint-disable-line no-undef
+    const translations = jsyaml.load(fs.readFileSync(translationsPath, 'utf8')) as Record<string, any>;
+
+    // Formats the messages as the shell i18n store does, keys of the shell itself are returned as they are.
+    const translate = (key: string, args?: Record<string, any>) => {
+      const message = key.split('.').reduce((obj: any, part) => obj?.[part], translations);
+
+      return typeof message === 'string' ? new IntlMessageFormat(message, 'en-us', undefined, { ignoreTag: true }).format(args) : key;
+    };
+
+    // Saves from the rendered page, to check the error shown to the user.
+    const saveFromPage = async(baseDispatch: jest.Mock) => {
+      const deployment = {
+        spec: { template: { metadata: {} } },
+        save: jest.fn().mockResolvedValue({})
+      };
+      const dispatch = (action: string, params?: any) => {
+        if (action === 'management/find' && params?.id === `${ AGENT_NAMESPACE }/${ AGENT_NAME }`) {
+          return Promise.resolve(deployment);
+        }
+
+        return baseDispatch(action, params);
+      };
+      const options = initSettings({
+        dispatch,
+        getters: { 'i18n/t': translate }
+      });
+      const wrapper = shallowMount(Settings, {
+        ...options,
+        global: {
+          ...options.global,
+          renderStubDefaultSlot: true,
+          directives:            { cleanHtml: cleanHtmlDirective },
+          stubs:                 { Banner: false }
+        }
+      });
+
+      await flushPromises();
+
+      const vm = wrapper.vm as any;
+      const callback = jest.fn();
+
+      vm.aiAgentSettings = {
+        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
+        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
+      };
+      await vm.save(callback);
+
+      return {
+        callback,
+        deployment,
+        error: wrapper.find('[data-testid="rancher-ai-ui-settings-save-error"]').text()
+      };
+    };
 
     it('should read the llm-config ConfigMap and the llm-secret Secret of the agent namespace, bypassing the cache', async() => {
-      const { dispatch } = mockSettingsResources();
+      const { secret, configMap, dispatch } = mockSettingsResources();
 
-      const wrapper = shallowMount(Settings, initSettings({ dispatch }));
+      const options = initSettings({ dispatch });
+      const wrapper = shallowMount(Settings, options);
       const vm = wrapper.vm as any;
 
       vm.aiAgentSettings = { [SettingsEnum.OPENAI_MODEL]: 'gpt-4' };
@@ -574,6 +633,10 @@ describe('Settings.vue', () => {
         id:   `${ AGENT_NAMESPACE }/${ AGENT_CONFIG_SECRET_NAME }`,
         opt:  { force: true }
       });
+
+      // Copies are edited, so a failed save doesn't leave unsaved values in the store.
+      expect(options.global.mocks.$store.dispatch).toHaveBeenCalledWith('management/clone', { resource: configMap });
+      expect(options.global.mocks.$store.dispatch).toHaveBeenCalledWith('management/clone', { resource: secret });
     });
 
     it.each([
@@ -593,26 +656,11 @@ describe('Settings.vue', () => {
         return baseDispatch(action, params);
       });
 
-      const wrapper = shallowMount(Settings, initSettings({
-        dispatch,
-        getters: { 'i18n/t': translateWithArgs }
-      }));
-
-      await flushPromises();
-
-      const vm = wrapper.vm as any;
-      const callback = jest.fn();
-
-      vm.aiAgentSettings = {
-        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
-        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
-      };
-      await vm.save(callback);
+      const { callback, deployment, error } = await saveFromPage(dispatch);
 
       expect(callback).toHaveBeenCalledWith(false);
-      expect(vm.apiError).toContain(message);
-      expect(vm.apiError).not.toContain('aiConfig.form.save.notFound');
-      expect(vm.apiError).not.toContain('[object Object]');
+      expect(error).toBe(`Failed to save settings. ${ message }`);
+      expect(deployment.save).not.toHaveBeenCalled();
       expect(secret.save).not.toHaveBeenCalled();
       expect(configMap.save).not.toHaveBeenCalled();
     });
@@ -625,24 +673,11 @@ describe('Settings.vue', () => {
 
       (resources as any)[readOnly].canUpdate = false;
 
-      const wrapper = shallowMount(Settings, initSettings({
-        dispatch: resources.dispatch,
-        getters:  { 'i18n/t': translateWithArgs }
-      }));
-
-      await flushPromises();
-
-      const vm = wrapper.vm as any;
-      const callback = jest.fn();
-
-      vm.aiAgentSettings = {
-        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
-        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
-      };
-      await vm.save(callback);
+      const { callback, deployment, error } = await saveFromPage(resources.dispatch);
 
       expect(callback).toHaveBeenCalledWith(false);
-      expect(vm.apiError).toContain(`aiConfig.form.save.forbidden ${ type } ${ name } ${ AGENT_NAMESPACE }`);
+      expect(error).toBe(`Failed to save settings. You do not have permission to update the ${ type } ${ name } in namespace ${ AGENT_NAMESPACE }.`);
+      expect(deployment.save).not.toHaveBeenCalled();
       expect(resources.secret.save).not.toHaveBeenCalled();
       expect(resources.configMap.save).not.toHaveBeenCalled();
     });

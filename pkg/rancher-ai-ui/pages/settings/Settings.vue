@@ -695,7 +695,7 @@ const save = async(btnCB: (arg: boolean) => void) => { // eslint-disable-line no
 
     markConfigApplied();
   } catch (err) {
-    apiError.value = t('aiConfig.form.save.apiError', { error: err }, true);
+    apiError.value = t('aiConfig.form.save.apiError', { error: stringifyError(err) }, true);
     btnCB(false);
   }
 

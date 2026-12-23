@@ -30,6 +30,13 @@ export const aiSettingsRole = {
       resources: ['aiagentconfigs'],
       verbs:     ['get', 'list', 'watch']
     },
+    {
+      // The page reads the settings and the models of the providers from the AI agent, as the liz-user role allows
+      apiGroups:     [''],
+      resources:     ['services/proxy'],
+      resourceNames: ['http:rancher-ai-agent:80'],
+      verbs:         ['get']
+    },
   ]
 };
 

@@ -5,7 +5,8 @@ import ApplySettingsPromptPo from '@/cypress/e2e/po/dialog/apply-settings.po';
 
 describe('AI Assistant Configuration', () => {
   const settingsPage = new SettingsPagePo();
-  const apiPath = `/api/v1/namespaces/cattle-ai-agent-system/services/http:rancher-ai-agent:80/proxy/v1/api`;
+  const namespace = 'cattle-ai-agent-system';
+  const apiPath = `/api/v1/namespaces/${ namespace }/services/http:rancher-ai-agent:80/proxy/v1/api`;
 
   const initValues = {
     llm:          'ollama',
@@ -67,13 +68,15 @@ describe('AI Assistant Configuration', () => {
 
       aiAgentSettings.apiKeyInput().clear().type(updatedValues.apiKey);
 
-      cy.intercept('PUT', '**/v1/api/settings').as('saveSettings');
+      cy.intercept('PUT', `**/v1/secrets/${ namespace }/llm-secret`).as('saveSecret');
+      cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('saveConfigMap');
 
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      cy.wait('@saveSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@saveSecret', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@saveConfigMap', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
       // Wait for the whole save flow (secrets, CRDs, UI tools, agent redeploy) to complete before reloading the page
       settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
@@ -93,13 +96,15 @@ describe('AI Assistant Configuration', () => {
       aiAgentSettings.apiKeyInput().clear().type(initValues.apiKey);
       aiAgentSettings.llm(initValues.llm).select();
 
-      cy.intercept('PUT', '**/v1/api/settings').as('revertSettings');
+      cy.intercept('PUT', `**/v1/secrets/${ namespace }/llm-secret`).as('revertSecret');
+      cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('revertConfigMap');
 
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      cy.wait('@revertSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@revertSecret', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@revertConfigMap', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
       settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
     });
