@@ -110,6 +110,62 @@ describe('AI Assistant Configuration', () => {
     });
   });
 
+  describe('AI Provider section without a stored model', () => {
+    // An API key is stored for the provider to select, but no model
+    const restoreSettings = () => cy.updateAiAssistantConfigs({
+      ACTIVE_LLM:     initValues.llm,
+      GOOGLE_API_KEY: initValues.apiKey,
+      GEMINI_MODEL:   ''
+    });
+
+    beforeEach(() => {
+      restoreSettings();
+
+      settingsPage.goTo();
+      settingsPage.waitForPage();
+    });
+
+    after(() => {
+      cy.login();
+      restoreSettings();
+    });
+
+    it('It should save the default model when only the provider is changed', () => {
+      const settings = settingsPage.settings();
+      const aiAgentSettings = settings.aiAgentSettings();
+
+      cy.intercept('GET', `**/llm/${ updatedValues.llm }/models*`).as('models');
+      cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('saveConfigMap');
+
+      aiAgentSettings.llm(initValues.llm).isSelected();
+      aiAgentSettings.llm(updatedValues.llm).select();
+
+      cy.wait('@models', { timeout: 30000 }).then(({ response }) => {
+        const defaultModel = response?.body[0];
+
+        expect(defaultModel).to.be.a('string').and.not.eq('');
+
+        // The model is shown without selecting it
+        aiAgentSettings.self().should('contain.text', defaultModel);
+
+        settings.saveButton().click();
+
+        new ApplySettingsPromptPo().confirm();
+
+        cy.wait('@saveConfigMap', { timeout: 30000 }).then(({ request, response: saved }) => {
+          const { data } = typeof request.body === 'string' ? JSON.parse(request.body) : request.body;
+
+          expect(data.ACTIVE_LLM).to.eq(updatedValues.llm);
+          expect(data.GEMINI_MODEL).to.eq(defaultModel);
+          expect(saved?.statusCode).to.eq(200);
+        });
+      });
+
+      settings.saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
+      settings.saveError().should('not.exist');
+    });
+  });
+
   describe('AI Agents section', () => {
     beforeEach(() => {
       cy.waitForAIAgentRollout();

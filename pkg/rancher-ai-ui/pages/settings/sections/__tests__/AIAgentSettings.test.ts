@@ -1844,4 +1844,106 @@ describe('AIAgentSettings.vue', () => {
       });
     });
   });
+
+  describe('Default Model', () => {
+    /**
+     * Mounts the component with a parent that applies the emitted values, as the Settings page does.
+     */
+    const mountWithParent = (value: Record<string, string>, readOnly = false) => {
+      const events: string[] = [];
+
+      const wrapper: any = shallowMount(AIAgentSettings, {
+        ...requiredSetup(),
+        props: {
+          value,
+          readOnly,
+          'onUpdate:value': (updated: SettingsFormData) => {
+            events.push('value');
+            wrapper.setProps({ value: updated });
+          },
+          'onUpdate:models': (models: { value: string }[]) => {
+            events.push(`models:${ models.map((m) => m.value).join(',') }`);
+          },
+        } as any,
+      });
+
+      return {
+        wrapper,
+        events
+      };
+    };
+
+    const switchTo = async(wrapper: any, chatbot: ChatBotEnum) => {
+      await wrapper.findComponent({ name: 'ToggleGroup' }).vm.$emit('update:model-value', chatbot);
+      await flushPromises();
+    };
+
+    const lastEmitted = (wrapper: any, event: string) => wrapper.emitted(event)?.slice(-1)[0][0];
+
+    const storedSettings = {
+      [Settings.ACTIVE_CHATBOT]: ChatBotEnum.Local,
+      [Settings.OLLAMA_URL]:     'http://localhost:11434',
+      [Settings.OLLAMA_MODEL]:   'ollama-model',
+      [Settings.GOOGLE_API_KEY]: 'gemini-key',
+    };
+
+    it('should emit the default model when switching to a provider without a model', async() => {
+      const { wrapper } = mountWithParent(storedSettings);
+
+      await flushPromises();
+      await switchTo(wrapper, ChatBotEnum.Gemini);
+
+      expect(lastEmitted(wrapper, 'update:value')).toStrictEqual({
+        ...storedSettings,
+        [Settings.ACTIVE_CHATBOT]: ChatBotEnum.Gemini,
+        [Settings.GEMINI_MODEL]:   'default-model',
+      });
+      expect(lastEmitted(wrapper, 'update:validation-error')).toBe(false);
+    });
+
+    it('should keep the stored model when switching to a provider that has one', async() => {
+      const { wrapper } = mountWithParent({
+        ...storedSettings,
+        [Settings.GEMINI_MODEL]: 'stored-model'
+      });
+
+      await flushPromises();
+      await switchTo(wrapper, ChatBotEnum.Gemini);
+
+      expect(wrapper.emitted('update:value')).toHaveLength(1);
+      expect(lastEmitted(wrapper, 'update:value')[Settings.GEMINI_MODEL]).toBe('stored-model');
+    });
+
+    it('should not emit any value on load when the active provider has a model', async() => {
+      const { wrapper } = mountWithParent(storedSettings);
+
+      await flushPromises();
+
+      expect(wrapper.emitted('update:value')).toBeUndefined();
+    });
+
+    it('should emit the default model on load only after the fetched models', async() => {
+      const { wrapper, events } = mountWithParent({
+        ...storedSettings,
+        [Settings.OLLAMA_MODEL]: ''
+      });
+
+      await flushPromises();
+
+      expect(lastEmitted(wrapper, 'update:value')[Settings.OLLAMA_MODEL]).toBe('default-model');
+      expect(events).toContain('models:default-model');
+      expect(events.indexOf('value')).toBeGreaterThan(events.indexOf('models:default-model'));
+    });
+
+    it('should not emit the default model when read-only', async() => {
+      const { wrapper } = mountWithParent({
+        ...storedSettings,
+        [Settings.OLLAMA_MODEL]: ''
+      }, true);
+
+      await flushPromises();
+
+      expect(wrapper.emitted('update:value')).toBeUndefined();
+    });
+  });
 });
