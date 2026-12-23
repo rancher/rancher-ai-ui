@@ -5,7 +5,8 @@ import ApplySettingsPromptPo from '@/cypress/e2e/po/dialog/apply-settings.po';
 
 describe('AI Assistant Configuration', () => {
   const settingsPage = new SettingsPagePo();
-  const apiPath = `/api/v1/namespaces/cattle-ai-agent-system/services/http:rancher-ai-agent:80/proxy/v1/api`;
+  const namespace = 'cattle-ai-agent-system';
+  const apiPath = `/api/v1/namespaces/${ namespace }/services/http:rancher-ai-agent:80/proxy/v1/api`;
 
   const initValues = {
     llm:          'ollama',
@@ -67,13 +68,15 @@ describe('AI Assistant Configuration', () => {
 
       aiAgentSettings.apiKeyInput().clear().type(updatedValues.apiKey);
 
-      cy.intercept('PUT', '**/v1/api/settings').as('saveSettings');
+      cy.intercept('PUT', `**/v1/secrets/${ namespace }/llm-secret`).as('saveSecret');
+      cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('saveConfigMap');
 
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      cy.wait('@saveSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@saveSecret', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@saveConfigMap', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
       // Wait for the whole save flow (secrets, CRDs, UI tools, agent redeploy) to complete before reloading the page
       settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
@@ -93,15 +96,73 @@ describe('AI Assistant Configuration', () => {
       aiAgentSettings.apiKeyInput().clear().type(initValues.apiKey);
       aiAgentSettings.llm(initValues.llm).select();
 
-      cy.intercept('PUT', '**/v1/api/settings').as('revertSettings');
+      cy.intercept('PUT', `**/v1/secrets/${ namespace }/llm-secret`).as('revertSecret');
+      cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('revertConfigMap');
 
       settingsPage.settings().saveButton().click();
 
       new ApplySettingsPromptPo().confirm();
 
-      cy.wait('@revertSettings', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@revertSecret', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
+      cy.wait('@revertConfigMap', { timeout: 30000 }).its('response.statusCode').should('eq', 200);
 
       settingsPage.settings().saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
+    });
+  });
+
+  describe('AI Provider section without a stored model', () => {
+    // An API key is stored for the provider to select, but no model
+    const restoreSettings = () => cy.updateAiAssistantConfigs({
+      ACTIVE_LLM:     initValues.llm,
+      GOOGLE_API_KEY: initValues.apiKey,
+      GEMINI_MODEL:   ''
+    });
+
+    beforeEach(() => {
+      restoreSettings();
+
+      settingsPage.goTo();
+      settingsPage.waitForPage();
+    });
+
+    after(() => {
+      cy.login();
+      restoreSettings();
+    });
+
+    it('It should save the default model when only the provider is changed', () => {
+      const settings = settingsPage.settings();
+      const aiAgentSettings = settings.aiAgentSettings();
+
+      cy.intercept('GET', `**/llm/${ updatedValues.llm }/models*`).as('models');
+      cy.intercept('PUT', `**/v1/configmaps/${ namespace }/llm-config`).as('saveConfigMap');
+
+      aiAgentSettings.llm(initValues.llm).isSelected();
+      aiAgentSettings.llm(updatedValues.llm).select();
+
+      cy.wait('@models', { timeout: 30000 }).then(({ response }) => {
+        const defaultModel = response?.body[0];
+
+        expect(defaultModel).to.be.a('string').and.not.eq('');
+
+        // The model is shown without selecting it
+        aiAgentSettings.self().should('contain.text', defaultModel);
+
+        settings.saveButton().click();
+
+        new ApplySettingsPromptPo().confirm();
+
+        cy.wait('@saveConfigMap', { timeout: 30000 }).then(({ request, response: saved }) => {
+          const { data } = typeof request.body === 'string' ? JSON.parse(request.body) : request.body;
+
+          expect(data.ACTIVE_LLM).to.eq(updatedValues.llm);
+          expect(data.GEMINI_MODEL).to.eq(defaultModel);
+          expect(saved?.statusCode).to.eq(200);
+        });
+      });
+
+      settings.saveButton({ timeout: 30000 }).should('contain.text', 'Saved');
+      settings.saveError().should('not.exist');
     });
   });
 

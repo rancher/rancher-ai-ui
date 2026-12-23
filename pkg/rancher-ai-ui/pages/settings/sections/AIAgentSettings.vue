@@ -2,6 +2,7 @@
 import { cloneDeep, debounce } from 'lodash';
 import {
   ref, computed,
+  nextTick,
   onMounted,
   watch,
 } from 'vue';
@@ -365,17 +366,27 @@ function refreshModels() {
 }
 
 /**
- * Updates the form configuration based on the selected chatbot.
- * Sets the appropriate model for the selected chatbot.
- * @param chatbot The selected chatbot provider ('OpenAI', 'Gemini', 'Bedrock', or 'Local').
+ * Selects the first available model for the given chatbot when it has none, and emits it so that the shown model is saved.
+ * @param chatbot The chatbot provider whose models have been fetched.
  */
-const updateFormConfig = (chatbot: ChatBotEnum) => {
+const updateFormConfig = async(chatbot: ChatBotEnum) => {
   const modelKey = getModelKey(chatbot);
-  const modelField = formData.value[modelKey] || models.value[chatbot]?.[0];
+  const defaultModel = models.value[chatbot]?.[0];
 
-  if (modelField) {
-    formData.value[modelKey] = modelValidation.value[chatbot].status === ValidationStatus.SUCCESS ? modelField : formData.value[modelKey];
+  if (formData.value[modelKey] || !defaultModel || modelValidation.value[chatbot].status !== ValidationStatus.SUCCESS) {
+    return;
   }
+
+  formData.value[modelKey] = defaultModel;
+
+  if (props.readOnly) {
+    return;
+  }
+
+  // The fetched models must be emitted first: once the settings are touched, the page doesn't restore the agents' custom models
+  await nextTick();
+
+  updateValue(modelKey, defaultModel);
 };
 
 /**
@@ -504,6 +515,7 @@ onMounted(() => {
   <div
     v-if="props.readOnly"
     class="read-only-info"
+    data-testid="rancher-ai-ui-settings-ai-agent-settings-read-only"
   >
     <Banner
       class="m-0"

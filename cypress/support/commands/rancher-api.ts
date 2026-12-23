@@ -4,12 +4,12 @@ import { rancherApiUrl } from '../utils/rancher-url';
 /**
  * Redefines the default login command to use the Rancher login page for POST request payload compatibility,
  * tolerating Rancher version differences in the login request.
+ *
+ * @param username The user to log in (default: the configured admin)
+ * @param password The password of the user (default: the configured password)
  */
-Cypress.Commands.add('login', () => {
-  const username = Cypress.expose('username');
-
-  // The password is a secret: Cypress 16 only yields it asynchronously
-  cy.env(['password']).then(({ password }) => cy.session(['compat', username, password], () => {
+Cypress.Commands.add('login', (username: string = Cypress.expose('username'), password?: string) => {
+  const loginAs = (password: string) => cy.session(['compat', username, password], () => {
     const loginPage = new LoginPagePo();
 
     // Matches both Rancher 2.15+ (/v1-public/login) and 2.13/2.14 (/v3-public/localProviders/local?action=login)
@@ -30,7 +30,14 @@ Cypress.Commands.add('login', () => {
       .should('be.oneOf', [200, 201]);
     cy.getCookie('R_SESS').should('exist');
     cy.getCookie('CSRF').should('exist');
-  }));
+  });
+
+  if (password === undefined) {
+    // The password is a secret: Cypress 16 only yields it asynchronously
+    cy.env(['password']).then((env) => loginAs(env.password));
+  } else {
+    loginAs(password);
+  }
 
   // The api-request commands rely on a CSRF token that cy.login() normally caches; set it here
   // since this path bypasses cy.login().

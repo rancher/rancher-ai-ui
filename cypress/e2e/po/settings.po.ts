@@ -58,6 +58,10 @@ export class SettingsPo extends ComponentPo {
   saveButton(options?: Partial<Cypress.Timeoutable>) {
     return this.self().get('[data-testid="rancher-ai-ui-settings-save-button"]', options);
   }
+
+  saveError() {
+    return this.self().find('[data-testid="rancher-ai-ui-settings-save-error"]');
+  }
 }
 
 export class AiAgentSettings extends ComponentPo {
@@ -71,6 +75,15 @@ export class AiAgentSettings extends ComponentPo {
 
   apiKeyInput() {
     return this.self().get('[data-testid="rancher-ai-ui-settings-llm-api-key-input"]').find('input');
+  }
+
+  // Unlike the API keys, the Ollama URL is a plain input that holds the test id itself
+  ollamaUrlInput() {
+    return this.self().find('input[data-testid="rancher-ai-ui-settings-llm-api-key-input"]');
+  }
+
+  readOnlyBanner() {
+    return this.self().find('[data-testid="rancher-ai-ui-settings-ai-agent-settings-read-only"]');
   }
 }
 

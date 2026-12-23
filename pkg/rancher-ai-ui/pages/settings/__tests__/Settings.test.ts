@@ -1,11 +1,17 @@
+import fs from 'fs';
+import path from 'path';
+// @ts-expect-error FIXME: no type declarations for js-yaml
+import jsyaml from 'js-yaml';
+import IntlMessageFormat from 'intl-messageformat';
 import { shallowMount } from '@vue/test-utils';
 import { flushPromises } from '@vue/test-utils';
 import { useStore } from 'vuex';
 import { useShell } from '@shell/apis';
+// @ts-expect-error FIXME: no type declarations for the shell directives
+import cleanHtmlDirective from '@shell/directives/clean-html';
 import Settings from '../Settings.vue';
-import { useAIAgentApiComposable } from '../../../composables/useAIAgentApiComposable';
 import { SECRET, CONFIG_MAP, WORKLOAD_TYPES } from '@shell/config/types';
-import { AGENT_NAMESPACE, AGENT_CONFIG_SECRET_NAME, AGENT_NAME } from '../../../product';
+import { AGENT_NAMESPACE, AGENT_CONFIG_SECRET_NAME, AGENT_CONFIG_CONFIG_MAP_NAME, AGENT_NAME } from '../../../product';
 import { Settings as SettingsEnum, AIAgentConfigAuthType, ModelOption } from '../types';
 import { AIAgentConfigCRD } from '../../../types';
 
@@ -15,12 +21,7 @@ const SECRET_TYPES = {
 };
 
 // Mock components with external dependencies
-jest.mock('../../../composables/useAIAgentApiComposable', () => ({
-  useAIAgentApiComposable: jest.fn(() => ({
-    fetchSettings: jest.fn().mockResolvedValue({}),
-    saveSettings:  jest.fn().mockResolvedValue({})
-  }))
-}));
+jest.mock('../../../composables/useAIAgentApiComposable', () => ({ useAIAgentApiComposable: jest.fn(() => ({ fetchSettings: jest.fn().mockResolvedValue({}) })) }));
 jest.mock('../sections/AIAgentSettings.vue', () => ({}));
 jest.mock('../sections/ai-agent-configs/index.vue', () => ({}));
 jest.mock('../../../dialog/ApplySettingsCard.vue', () => ({}));
@@ -81,8 +82,9 @@ const mockSecret = (overrides = {}) => ({
     namespace: AGENT_NAMESPACE,
     name:      AGENT_CONFIG_SECRET_NAME
   },
-  data:     {},
-  save:     jest.fn().mockResolvedValue({}),
+  data:      {},
+  canUpdate: true,
+  save:      jest.fn().mockResolvedValue({}),
   ...overrides
 });
 
@@ -155,6 +157,16 @@ const initSettings = (options: any = {}) => {
   } else {
     dispatch.mockImplementation(options.dispatch);
   }
+
+  const baseImpl = dispatch.getMockImplementation()!;
+
+  dispatch.mockImplementation((action: string, params?: any, ...rest: any[]) => {
+    if (action === 'management/clone') {
+      return Promise.resolve(params.resource);
+    }
+
+    return baseImpl(action, params, ...rest);
+  });
 
   // Update the mocked useStore to return the store with custom dispatch
   const storeMock = {
@@ -397,17 +409,39 @@ describe('Settings.vue', () => {
   });
 
   describe('Saving Agent Settings', () => {
-    it('should call saveSettings API with form data', async() => {
-      const mockSaveSettings = jest.fn().mockResolvedValue({});
-
-      (useAIAgentApiComposable as jest.Mock).mockReturnValue({
-        fetchSettings: jest.fn().mockResolvedValue({}),
-        saveSettings:  mockSaveSettings
+    const mockSettingsResources = () => {
+      const secret = mockSecret({
+        data: {
+          OPENAI_API_KEY: '',
+          GOOGLE_API_KEY: '',
+        }
       });
+      const configMap = {
+        type:     CONFIG_MAP,
+        metadata: {
+          namespace: AGENT_NAMESPACE,
+          name:      AGENT_CONFIG_CONFIG_MAP_NAME
+        },
+        data:     {
+          ACTIVE_LLM:   '',
+          OPENAI_MODEL: '',
+        },
+        canUpdate: true,
+        save:      jest.fn().mockResolvedValue({}),
+      };
 
-      const dispatch = jest.fn((action: string) => {
+      // Only the forced refetch of the llm-config ConfigMap and llm-secret Secret in the agent namespace is answered.
+      const dispatch = jest.fn((action: string, params?: any) => {
+        if (action === `management/find` && params?.opt?.force === true) {
+          if (params.type === CONFIG_MAP && params.id === `${ AGENT_NAMESPACE }/${ AGENT_CONFIG_CONFIG_MAP_NAME }`) {
+            return Promise.resolve(configMap);
+          }
+          if (params.type === SECRET && params.id === `${ AGENT_NAMESPACE }/${ AGENT_CONFIG_SECRET_NAME }`) {
+            return Promise.resolve(secret);
+          }
+        }
         if (action === `management/find`) {
-          return Promise.resolve(mockSecret());
+          return Promise.reject({ _status: 404 });
         }
         if (action === `management/findAll`) {
           return Promise.resolve([]);
@@ -416,39 +450,290 @@ describe('Settings.vue', () => {
         return Promise.resolve(null);
       });
 
+      return {
+        secret,
+        configMap,
+        dispatch
+      };
+    };
+
+    it('should save the llm-config ConfigMap and the llm-secret Secret through the Rancher API', async() => {
+      const { secret, configMap, dispatch } = mockSettingsResources();
+
       const wrapper = shallowMount(Settings, initSettings({ dispatch }));
+      const vm = wrapper.vm as any;
+
+      vm.aiAgentSettings = {
+        [SettingsEnum.ACTIVE_CHATBOT]: 'openai',
+        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
+        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
+      };
+      await vm.saveAgentSettings();
+
+      expect(configMap.save).toHaveBeenCalledTimes(1);
+      expect(configMap.data).toStrictEqual({
+        ACTIVE_LLM:   'openai',
+        OPENAI_MODEL: 'gpt-4',
+      });
+
+      expect(secret.save).toHaveBeenCalledTimes(1);
+      // Keys not defined in the Secret are not added; values are base64 encoded.
+      expect(secret.data).toStrictEqual({
+        OPENAI_API_KEY: btoa('my-key'),
+        GOOGLE_API_KEY: '',
+      });
+    });
+
+    it('should not save when the active LLM is not supported', async() => {
+      const { secret, configMap, dispatch } = mockSettingsResources();
+
+      const wrapper = shallowMount(Settings, initSettings({ dispatch }));
+      const vm = wrapper.vm as any;
+
+      vm.aiAgentSettings = { [SettingsEnum.ACTIVE_CHATBOT]: 'unknown' };
+
+      await expect(vm.saveAgentSettings()).rejects.toThrow('aiConfig.form.save.validation.invalidProvider');
+      expect(configMap.save).not.toHaveBeenCalled();
+      expect(secret.save).not.toHaveBeenCalled();
+    });
+
+    it('should not save when required provider fields are missing', async() => {
+      const { secret, configMap, dispatch } = mockSettingsResources();
+
+      const wrapper = shallowMount(Settings, initSettings({ dispatch }));
+      const vm = wrapper.vm as any;
+
+      vm.aiAgentSettings = {
+        [SettingsEnum.ACTIVE_CHATBOT]: 'openai',
+        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
+      };
+
+      await expect(vm.saveAgentSettings()).rejects.toThrow('aiConfig.form.save.validation.missingFields');
+      expect(configMap.save).not.toHaveBeenCalled();
+      expect(secret.save).not.toHaveBeenCalled();
+    });
+
+    it('should not update the ConfigMap when saving the Secret fails', async() => {
+      const { secret, configMap, dispatch } = mockSettingsResources();
+
+      secret.save.mockRejectedValueOnce({
+        message: 'secrets "llm-secret" is forbidden',
+        _status: 403
+      });
+
+      const wrapper = shallowMount(Settings, initSettings({ dispatch }));
+      const vm = wrapper.vm as any;
+
+      vm.aiAgentSettings = {
+        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
+        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
+      };
+
+      await expect(vm.saveAgentSettings()).rejects.toThrow('secrets "llm-secret" is forbidden');
+      expect(configMap.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['returns no resource', () => Promise.resolve(undefined)],
+      ['fails with a 404', () => Promise.reject({
+        message: 'not found',
+        _status: 404
+      })],
+    ])('should not write anything when the ConfigMap %s', async(_, findConfigMap) => {
+      const { secret, dispatch: baseDispatch } = mockSettingsResources();
+
+      const dispatch = jest.fn((action: string, params?: any) => {
+        if (action === 'management/find' && params?.type === CONFIG_MAP) {
+          return findConfigMap();
+        }
+
+        return baseDispatch(action, params);
+      });
+
+      const wrapper = shallowMount(Settings, initSettings({ dispatch }));
+      const vm = wrapper.vm as any;
+
+      vm.aiAgentSettings = { [SettingsEnum.OPENAI_MODEL]: 'gpt-4' };
+
+      await expect(vm.saveAgentSettings()).rejects.toThrow('aiConfig.form.save.notFound');
+      expect(secret.save).not.toHaveBeenCalled();
+    });
+
+    const translationsPath = path.resolve(__dirname, '../../../l10n/en-us.yaml'); // eslint-disable-line no-undef
+    const translations = jsyaml.load(fs.readFileSync(translationsPath, 'utf8')) as Record<string, any>;
+
+    // Formats the messages as the shell i18n store does, keys of the shell itself are returned as they are.
+    const translate = (key: string, args?: Record<string, any>) => {
+      const message = key.split('.').reduce((obj: any, part) => obj?.[part], translations);
+
+      return typeof message === 'string' ? new IntlMessageFormat(message, 'en-us', undefined, { ignoreTag: true }).format(args) : key;
+    };
+
+    // Saves from the rendered page, to check the error shown to the user.
+    const saveFromPage = async(baseDispatch: jest.Mock) => {
+      const deployment = {
+        spec: { template: { metadata: {} } },
+        save: jest.fn().mockResolvedValue({})
+      };
+      const dispatch = (action: string, params?: any) => {
+        if (action === 'management/find' && params?.id === `${ AGENT_NAMESPACE }/${ AGENT_NAME }`) {
+          return Promise.resolve(deployment);
+        }
+
+        return baseDispatch(action, params);
+      };
+      const options = initSettings({
+        dispatch,
+        getters: { 'i18n/t': translate }
+      });
+      const wrapper = shallowMount(Settings, {
+        ...options,
+        global: {
+          ...options.global,
+          renderStubDefaultSlot: true,
+          directives:            { cleanHtml: cleanHtmlDirective },
+          stubs:                 { Banner: false }
+        }
+      });
+
+      await flushPromises();
+
+      const vm = wrapper.vm as any;
+      const callback = jest.fn();
+
+      vm.aiAgentSettings = {
+        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
+        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
+      };
+      await vm.save(callback);
+
+      return {
+        callback,
+        deployment,
+        error: wrapper.find('[data-testid="rancher-ai-ui-settings-save-error"]').text()
+      };
+    };
+
+    it('should read the llm-config ConfigMap and the llm-secret Secret of the agent namespace, bypassing the cache', async() => {
+      const { secret, configMap, dispatch } = mockSettingsResources();
+
+      const options = initSettings({ dispatch });
+      const wrapper = shallowMount(Settings, options);
       const vm = wrapper.vm as any;
 
       vm.aiAgentSettings = { [SettingsEnum.OPENAI_MODEL]: 'gpt-4' };
       await vm.saveAgentSettings();
 
-      expect(mockSaveSettings).toHaveBeenCalledWith(expect.objectContaining({ [SettingsEnum.OPENAI_MODEL]: 'gpt-4' }));
+      expect(dispatch).toHaveBeenCalledWith('management/find', {
+        type: CONFIG_MAP,
+        id:   `${ AGENT_NAMESPACE }/${ AGENT_CONFIG_CONFIG_MAP_NAME }`,
+        opt:  { force: true }
+      });
+      expect(dispatch).toHaveBeenCalledWith('management/find', {
+        type: SECRET,
+        id:   `${ AGENT_NAMESPACE }/${ AGENT_CONFIG_SECRET_NAME }`,
+        opt:  { force: true }
+      });
+
+      // Copies are edited, so a failed save doesn't leave unsaved values in the store.
+      expect(options.global.mocks.$store.dispatch).toHaveBeenCalledWith('management/clone', { resource: configMap });
+      expect(options.global.mocks.$store.dispatch).toHaveBeenCalledWith('management/clone', { resource: secret });
     });
 
-    it('should handle save errors gracefully', async() => {
-      const mockSaveSettings = jest.fn().mockRejectedValueOnce(new Error('Save failed'));
+    it.each([
+      [SECRET, 'secrets "llm-secret" is forbidden'],
+      [CONFIG_MAP, 'configmaps "llm-config" is forbidden'],
+    ])('should report the API error and save nothing when reading the %s is forbidden', async(type, message) => {
+      const { secret, configMap, dispatch: baseDispatch } = mockSettingsResources();
 
-      (useAIAgentApiComposable as jest.Mock).mockReturnValue({
-        fetchSettings: jest.fn().mockResolvedValue({}),
-        saveSettings:  mockSaveSettings
-      });
-
-      const dispatch = jest.fn((action: string) => {
-        if (action === `management/find`) {
-          return Promise.resolve(mockSecret());
-        }
-        if (action === `management/findAll`) {
-          return Promise.resolve([]);
+      const dispatch = jest.fn((action: string, params?: any) => {
+        if (action === 'management/find' && params?.type === type) {
+          return Promise.reject({
+            _status: 403,
+            message
+          });
         }
 
-        return Promise.resolve(null);
+        return baseDispatch(action, params);
       });
+
+      const { callback, deployment, error } = await saveFromPage(dispatch);
+
+      expect(callback).toHaveBeenCalledWith(false);
+      expect(error).toBe(`Failed to save settings. ${ message }`);
+      expect(deployment.save).not.toHaveBeenCalled();
+      expect(secret.save).not.toHaveBeenCalled();
+      expect(configMap.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['ConfigMap', 'configMap', CONFIG_MAP, AGENT_CONFIG_CONFIG_MAP_NAME],
+      ['Secret', 'secret', SECRET, AGENT_CONFIG_SECRET_NAME],
+    ])('should save nothing when the %s cannot be updated', async(_, readOnly, type, name) => {
+      const resources = mockSettingsResources();
+
+      (resources as any)[readOnly].canUpdate = false;
+
+      const { callback, deployment, error } = await saveFromPage(resources.dispatch);
+
+      expect(callback).toHaveBeenCalledWith(false);
+      expect(error).toBe(`Failed to save settings. You do not have permission to update the ${ type } ${ name } in namespace ${ AGENT_NAMESPACE }.`);
+      expect(deployment.save).not.toHaveBeenCalled();
+      expect(resources.secret.save).not.toHaveBeenCalled();
+      expect(resources.configMap.save).not.toHaveBeenCalled();
+    });
+
+    it('should neither write nor require updating a resource whose values did not change', async() => {
+      const { secret, configMap, dispatch } = mockSettingsResources();
+
+      configMap.canUpdate = false;
+      configMap.data = {
+        ACTIVE_LLM:   'openai',
+        OPENAI_MODEL: 'gpt-4',
+      };
 
       const wrapper = shallowMount(Settings, initSettings({ dispatch }));
       const vm = wrapper.vm as any;
 
-      vm.aiAgentSettings = { [SettingsEnum.OPENAI_MODEL]: 'gpt-4' };
-      await expect(vm.saveAgentSettings()).rejects.toThrow('Save failed');
+      vm.aiAgentSettings = {
+        [SettingsEnum.ACTIVE_CHATBOT]: 'openai',
+        [SettingsEnum.OPENAI_MODEL]:   'gpt-4',
+        [SettingsEnum.OPENAI_API_KEY]: 'my-key',
+      };
+      await vm.saveAgentSettings();
+
+      expect(configMap.save).not.toHaveBeenCalled();
+      expect(secret.save).toHaveBeenCalledTimes(1);
+      expect((secret.data as Record<string, string>).OPENAI_API_KEY).toBe(btoa('my-key'));
+    });
+
+    it.each([
+      ['Secrets and ConfigMaps can be updated', ['PUT'], ['PUT'], 'false'],
+      ['only Secrets can be updated', ['PUT'], ['GET'], 'true'],
+      ['only ConfigMaps can be updated', ['GET'], ['PUT'], 'true'],
+    ])('should set the AI provider settings read-only when %s', async(_, secretMethods, configMapMethods, readOnly) => {
+      const options = initSettings({
+        getters: {
+          'management/schemaFor': jest.fn((type: string) => ({
+            resourceMethods: {
+              [SECRET]:     secretMethods,
+              [CONFIG_MAP]: configMapMethods
+            }[type] || ['PUT']
+          }))
+        }
+      });
+
+      const wrapper = shallowMount(Settings, {
+        ...options,
+        global: {
+          ...options.global,
+          renderStubDefaultSlot: true
+        }
+      });
+
+      await flushPromises();
+
+      expect(wrapper.find('a-i-agent-settings-stub').attributes('read-only')).toBe(readOnly);
     });
   });
 
@@ -606,16 +891,19 @@ describe('Settings.vue', () => {
 
   describe('Save Operation', () => {
     it('should save all data when save method is called', async() => {
-      const mockSaveSettings = jest.fn().mockResolvedValue({});
+      // The same mock is returned for every resource, ConfigMap included
+      const savedData: Record<string, string>[] = [];
+      const secret: any = mockSecret({ data: { [SettingsEnum.OPENAI_MODEL]: '' } });
 
-      (useAIAgentApiComposable as jest.Mock).mockReturnValue({
-        fetchSettings: jest.fn().mockResolvedValue({}),
-        saveSettings:  mockSaveSettings
+      secret.save.mockImplementation(() => {
+        savedData.push({ ...secret.data });
+
+        return Promise.resolve({});
       });
 
       const dispatch = jest.fn((action: string) => {
         if (action === `management/find`) {
-          return Promise.resolve(mockSecret());
+          return Promise.resolve(secret);
         }
         if (action === `management/findAll`) {
           return Promise.resolve([]);
@@ -635,7 +923,8 @@ describe('Settings.vue', () => {
 
       await vm.save(callback);
 
-      expect(mockSaveSettings).toHaveBeenCalledWith(expect.any(Object));
+      expect(savedData).toContainEqual({ [SettingsEnum.OPENAI_MODEL]: 'gpt-4' });
+      expect(callback).toHaveBeenCalledWith(true);
     });
 
     it('should call save callback', async() => {
@@ -675,13 +964,6 @@ describe('Settings.vue', () => {
     });
 
     it.skip('should call save function when openApplySettingsDialog onConfirm is triggered', async() => { // eslint-disable-line jest/no-disabled-tests
-      const mockSaveSettings = jest.fn().mockResolvedValue({});
-
-      (useAIAgentApiComposable as jest.Mock).mockReturnValue({
-        fetchSettings: jest.fn().mockResolvedValue({}),
-        saveSettings:  mockSaveSettings
-      });
-
       const deployment = {
         type: 'apps.deployment',
         spec: { template: { metadata: { annotations: {} } } },
@@ -722,7 +1004,7 @@ describe('Settings.vue', () => {
 
       await capturedOnConfirm();
 
-      expect(mockSaveSettings).toHaveBeenCalledWith(expect.any(Object));
+      expect(callback).toHaveBeenCalledWith(true);
     });
   });
 
@@ -1077,16 +1359,9 @@ describe('Settings.vue', () => {
     });
 
     it.skip('should display apiError banner when save fails', async() => { // eslint-disable-line jest/no-disabled-tests
-      const mockSaveSettings = jest.fn().mockRejectedValueOnce(new Error('API Error'));
-
-      (useAIAgentApiComposable as jest.Mock).mockReturnValue({
-        fetchSettings: jest.fn().mockResolvedValue({}),
-        saveSettings:  mockSaveSettings
-      });
-
       const dispatch = jest.fn((action: string) => {
         if (action === `management/find`) {
-          return Promise.resolve(mockSecret());
+          return Promise.resolve(mockSecret({ save: jest.fn().mockRejectedValueOnce(new Error('API Error')) }));
         }
         if (action === `management/findAll`) {
           return Promise.resolve([]);
@@ -2355,12 +2630,7 @@ describe('Settings.vue', () => {
     });
 
     it('should save changes including custom model configurations', async() => {
-      const mockSaveSettings = jest.fn().mockResolvedValue({});
-
-      (useAIAgentApiComposable as jest.Mock).mockReturnValue({
-        fetchSettings: jest.fn().mockResolvedValue({}),
-        saveSettings:  mockSaveSettings
-      });
+      const secret = mockSecret();
 
       const agentWithCustomModel = mockAiAgentConfigCRD({
         metadata: {
@@ -2376,7 +2646,7 @@ describe('Settings.vue', () => {
 
       const dispatch = jest.fn((action: string) => {
         if (action === `management/find`) {
-          return Promise.resolve(mockSecret());
+          return Promise.resolve(secret);
         }
         if (action === `management/findAll`) {
           return Promise.resolve([agentWithCustomModel]);
@@ -2396,7 +2666,8 @@ describe('Settings.vue', () => {
 
       await vm.save(callback);
 
-      expect(mockSaveSettings).toHaveBeenCalled();
+      expect(secret.save).toHaveBeenCalled();
+      expect(callback).toHaveBeenCalledWith(true);
     });
   });
 
