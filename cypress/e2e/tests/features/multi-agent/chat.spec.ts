@@ -94,6 +94,32 @@ describe('Multi Agent Chat', () => {
       responseMessage.self().should('not.contain', '(Adaptive Mode)');
     });
 
+    it('It should show the Confirming label when the confirmation request is followed by a switch agent recommendation', () => {
+      const confirmationRequest = `<confirmation-response>${ JSON.stringify({
+        type: 'external',
+        name: 'externalTool',
+        args: { id: 'my-id' }
+      }) }</confirmation-response>`;
+
+      chat.muteAgent();
+
+      for (let i = 0; i < 2; i++) {
+        chat.sendMessage(`Request ${ i + 1 }`);
+        chat.receiveFromAgent(['<message>', `Response ${ i + 1 }`, '</message>']);
+        chat.getMessage(3 + (i * 2)).isCompleted();
+      }
+
+      chat.sendMessage('Create a resource');
+      chat.receiveFromAgent(['<message>', '<agent-metadata>{"recommended":"rancher"}</agent-metadata>', confirmationRequest, '</message>']);
+
+      chat.getMessage(8).containsTextValue('Rancher');
+
+      // The recommendation has its own confirm button, after the one of the confirmation request
+      chat.getMessage(7).confirmButton().first().click();
+
+      chat.messagesPanel().processingState('Confirming').should('be.visible');
+    });
+
     it('It should be possible to dismiss agent switch from a system recommendation message', () => {
       // Sending 3 messages to trigger a system recommendation to switch agent selection mode
       for (let i = 0; i < 3; i++) {

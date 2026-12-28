@@ -15,6 +15,11 @@ export default class ChatPanelMenuPo extends ComponentPo {
     return this.self().find('.icon-actions').click();
   }
 
+  /** Check that the dropdown is closed: clicking the trigger before that would not open it again */
+  isClosed() {
+    return cy.get('.v-popper__popper:visible').should('not.exist');
+  }
+
   /** The ⋮ menu trigger button */
   trigger() {
     return this.self().find('.chat-console-menu-container [aria-haspopup="menu"]');

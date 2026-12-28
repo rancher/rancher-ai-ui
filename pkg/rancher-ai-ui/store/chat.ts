@@ -57,10 +57,11 @@ const getters = {
 
     const messages = Object.values(state.chats[chatId]?.messages || {});
 
-    if (
-      messages.length && messages[messages.length - 1]?.role === Role.Assistant &&
-      messages[messages.length - 1]?.confirmation?.status === ConfirmationStatus.Confirmed
-    ) {
+    // System messages with a template (e.g. preference updates) are UI notices and don't affect the processing state.
+    // Errors and stopped messages have no template: they end the processing, so they must not be skipped.
+    const lastMessage = messages.filter((msg) => msg.role !== Role.System || !msg.templateContent).pop();
+
+    if (lastMessage?.role === Role.Assistant && lastMessage.confirmation?.status === ConfirmationStatus.Confirmed) {
       return { phase: MessagePhase.Confirming };
     }
 
@@ -70,7 +71,7 @@ const getters = {
     }
 
     // If last message is from user, It mocks the MessagePhase.Processing phase in wsSend in advance
-    if (messages.length && messages[messages.length - 1]?.role === Role.User) {
+    if (lastMessage?.role === Role.User) {
       return state.chats[chatId]?.processingState;
     }
 
