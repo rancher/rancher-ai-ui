@@ -101,4 +101,27 @@ export default class ChatPo extends ComponentPo {
   sendMessage(value: string) {
     this.console().sendMessage(value);
   }
+
+  /**
+   * Drop everything the chat sends through its open socket: the agent never answers,
+   * so the test decides when each message is received with receiveFromAgent.
+   */
+  muteAgent() {
+    cy.window().then((win: any) => {
+      cy.stub(win.$globalApp.$store.getters['rancher-ai-ui/connection/ws'], 'send');
+    });
+  }
+
+  /**
+   * Deliver the given data to the chat as if it came from the agent, through the chat's open socket.
+   */
+  receiveFromAgent(chunks: string[]) {
+    cy.window().then(async(win: any) => {
+      const ws = win.$globalApp.$store.getters['rancher-ai-ui/connection/ws'];
+
+      for (const data of chunks) {
+        await ws.onmessage(new MessageEvent('message', { data }));
+      }
+    });
+  }
 }

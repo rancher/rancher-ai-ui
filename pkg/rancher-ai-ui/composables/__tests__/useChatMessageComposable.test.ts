@@ -4,6 +4,9 @@ import {
 import { computed, defineComponent } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { MessageStopType, PlanningStopType, Role, Tag } from '../../types';
+import chatStore from '../../store/chat';
+import contextStore from '../../store/context';
+import uiTools from '../../ui-tools.json';
 import { useChatMessageComposable } from '../useChatMessageComposable';
 
 let mockStore: any;
@@ -2388,6 +2391,186 @@ describe('useChatMessageComposable', () => {
       expect(mockStore.commit).toHaveBeenCalledWith('rancher-ai-ui/chat/setPlanningState', {
         chatId:        'chat-1',
         planningState: null
+      });
+    });
+  });
+
+  describe('Processing state with the chat store', () => {
+    const { createStore } = jest.requireActual('vuex') as any;
+    const toolsConfigMap = { data: { config: JSON.stringify(uiTools) } };
+    const originalFetch = window.fetch;
+    const confirmationEvent = `${ Tag.ConfirmationStart }{"type":"external","name":"tool","args":{}}${ Tag.ConfirmationEnd }`;
+
+    let ws: any;
+    let endSuggestionsFetch: { resolve: (value: any) => void; reject: (err: Error) => void }; // eslint-disable-line no-unused-vars
+
+    const phase = () => mockComponent.vm.processingState?.phase;
+    const chatMessages = () => mockComponent.vm.messages;
+
+    const receive = async(...chunks: string[]) => {
+      for (const data of chunks) {
+        await mockComponent.vm.onmessage({
+          data,
+          target: ws
+        });
+      }
+    };
+
+    const toggleAutoScroll = () => mockComponent.vm.notifyPreferencesUpdate({
+      key:   'enable_auto_scroll',
+      value: false
+    });
+
+    const setup = ({ initialized = true } = {}) => {
+      mockStore = createStore({
+        getters: {
+          'rancher/byId':                 () => () => ({}),
+          'auth/principalId':             () => 'user-1',
+          'management/byId':  () => () => toolsConfigMap
+        },
+        actions: { 'management/find': () => toolsConfigMap },
+        modules: {
+          'rancher-ai-ui/chat': {
+            namespaced: true,
+            ...(chatStore.specifics as any)
+          },
+          'rancher-ai-ui/context': {
+            namespaced: true,
+            ...(contextStore.specifics as any)
+          }
+        }
+      });
+
+      mockStore.commit('rancher-ai-ui/chat/init', 'chat-1');
+
+      if (initialized) {
+        mockStore.commit('rancher-ai-ui/chat/setMetadata', { chatId: 'chat-1' });
+      }
+
+      mockComponent = mount(createTestComponent({ agents: computed(() => [{ name: 'rancher' }]) }));
+    };
+
+    beforeEach(() => {
+      ws = {
+        readyState: WebSocket.OPEN,
+        send:       jest.fn()
+      };
+      window.fetch = jest.fn((url: string) => {
+        if (url.endsWith('/complete/ui-tools')) {
+          return new Promise((resolve, reject) => {
+            endSuggestionsFetch = {
+              resolve,
+              reject
+            };
+          });
+        }
+
+        return Promise.reject(new Error('Not mocked'));
+      }) as any;
+    });
+
+    afterEach(() => {
+      window.fetch = originalFetch;
+    });
+
+    it('should be Confirming when a notice was added before the confirmation request arrived', async() => {
+      setup();
+      mockComponent.vm.sendMessage('Create a pod', ws);
+      await receive(Tag.MessageStart);
+      await toggleAutoScroll();
+      await receive(confirmationEvent, Tag.MessageEnd);
+
+      expect(phase()).toBe('awaitingConfirmation');
+
+      const message = chatMessages().find((m: any) => m.confirmation);
+
+      mockComponent.vm.confirmMessage({
+        message,
+        result: true
+      }, ws);
+
+      expect(chatMessages().at(-1).role).toBe(Role.System);
+      expect(phase()).toBe('confirming');
+
+      await receive(Tag.MessageStart);
+      expect(phase()).toBe('working');
+
+      await receive('Done', Tag.MessageEnd);
+      expect(phase()).toBe('idle');
+    });
+
+    it('should be Confirming when the confirmation request is followed by the switch agent suggestion', async() => {
+      setup();
+
+      for (let i = 0; i < 2; i++) {
+        mockComponent.vm.sendMessage('Request', ws);
+        await receive(Tag.MessageStart, 'Response', Tag.MessageEnd);
+      }
+
+      mockComponent.vm.sendMessage('Create a pod', ws);
+      await receive(
+        Tag.MessageStart,
+        `${ Tag.AgentMetadataStart }{"recommended":"rancher"}${ Tag.AgentMetadataEnd }`,
+        confirmationEvent,
+        Tag.MessageEnd
+      );
+
+      expect(chatMessages().at(-1).templateContent.content.message).toBe('ai.message.system.switchAgent.info');
+
+      mockComponent.vm.confirmMessage({
+        message: chatMessages().find((m: any) => m.confirmation),
+        result:  true
+      }, ws);
+
+      expect(phase()).toBe('confirming');
+    });
+
+    it('should be Thinking until the thinking ends', async() => {
+      setup();
+      await receive(Tag.MessageStart, Tag.ThinkingStart, 'Let me', ' think');
+
+      expect(phase()).toBe('thinking');
+
+      await receive(Tag.ThinkingEnd);
+      expect(phase()).toBe('generatingResponse');
+
+      await receive(Tag.ProcessingTools, 'Response');
+      expect(phase()).toBe('generatingResponse');
+    });
+
+    describe.each([
+      ['succeeds', () => endSuggestionsFetch.resolve({
+        ok:   true,
+        json: () => Promise.resolve([])
+      })],
+      ['fails', () => endSuggestionsFetch.reject(new Error('Failed'))],
+    ])('when the fetch of the welcome suggestions %s', (_, endFetch) => {
+      beforeEach(async() => {
+        setup({ initialized: false });
+        receive(`${ Tag.ChatMetadataStart }{"chatId":"chat-1"}${ Tag.ChatMetadataEnd }`);
+        await flushPromises();
+      });
+
+      it('should keep the phase of a request sent in the meantime', async() => {
+        expect(phase()).toBe('initializing');
+
+        mockComponent.vm.sendMessage('Request', ws);
+        endFetch();
+        await flushPromises();
+
+        expect(chatMessages()[0].completed).toBe(true);
+        expect(phase()).toBe('processing');
+      });
+
+      it('should become Idle without a new request', async() => {
+        expect(phase()).toBe('initializing');
+
+        endFetch();
+        await flushPromises();
+
+        expect(chatMessages()[0].completed).toBe(true);
+        expect(phase()).toBe('idle');
+        expect(mockStore.state['rancher-ai-ui/chat'].chats['chat-1'].processingState.phase).toBe('idle');
       });
     });
   });

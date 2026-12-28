@@ -480,6 +480,130 @@ describe('Chat', () => {
     });
   });
 
+  describe('Processing labels are not lost', () => {
+    const confirmationRequest = `<confirmation-response>${ JSON.stringify({
+      type: 'external',
+      name: 'externalTool',
+      args: { id: 'my-id' }
+    }) }</confirmation-response>`;
+
+    // The processing label is updated 200ms after the phase: wait for a wrong phase to be displayed before checking that the label is kept
+    const waitForLabelUpdate = () => cy.wait(500);
+
+    const toggleAutoScroll = () => {
+      chatMenu.toggleMenu();
+      chatMenu.clickOption('Turn Auto-Scroll');
+    };
+
+    const openChat = () => {
+      HomePagePo.goTo();
+
+      chat.open();
+      chat.isReady();
+      chat.getMessage(1).isCompleted();
+      chat.muteAgent();
+    };
+
+    it('it should keep the Confirming label when auto-scroll is toggled after clicking Confirm', () => {
+      openChat();
+
+      chat.sendMessage('Create a resource');
+      chat.receiveFromAgent(['<message>', confirmationRequest, '</message>']);
+
+      chat.messagesPanel().processingState('Awaiting confirmation').should('be.visible');
+
+      chat.getMessage(3).confirmButton().click();
+      chat.getMessage(3).isConfirmed();
+
+      toggleAutoScroll();
+      chat.getMessage(4).containsTextValue('auto-scroll');
+
+      waitForLabelUpdate();
+      chat.messagesPanel().processingState('Confirming').should('be.visible');
+
+      // The label is removed once the agent completes its next message
+      chat.receiveFromAgent(['<message>', 'Resource created', '</message>']);
+
+      chat.getMessage(5).isCompleted();
+      chat.messagesPanel().processingState().should('not.exist');
+    });
+
+    it('it should show the Confirming label when auto-scroll was toggled before the confirmation request arrived', () => {
+      openChat();
+
+      chat.sendMessage('Create a resource');
+      chat.receiveFromAgent(['<message>']);
+
+      toggleAutoScroll();
+      chat.getMessage(4).containsTextValue('auto-scroll');
+
+      chat.receiveFromAgent([confirmationRequest, '</message>']);
+
+      chat.messagesPanel().processingState('Awaiting confirmation').should('be.visible');
+
+      chat.getMessage(3).confirmButton().click();
+
+      chat.messagesPanel().processingState('Confirming').should('be.visible');
+    });
+
+    it('it should keep the Processing label when auto-scroll is toggled before the response starts', () => {
+      openChat();
+
+      chat.sendMessage('Request');
+      chat.messagesPanel().processingState('Processing').should('be.visible');
+
+      toggleAutoScroll();
+      chat.getMessage(3).containsTextValue('auto-scroll');
+
+      waitForLabelUpdate();
+      chat.messagesPanel().processingState('Processing').should('be.visible');
+    });
+
+    it('it should show the Thinking label until the thinking ends', () => {
+      openChat();
+
+      chat.sendMessage('Request');
+      chat.receiveFromAgent(['<message>', '<think>', 'Let me think']);
+
+      chat.messagesPanel().processingState('Thinking').should('be.visible');
+
+      chat.receiveFromAgent(['</think>', 'Response']);
+
+      chat.messagesPanel().processingState('Generating response').should('be.visible');
+    });
+
+    it('it should keep the Processing label when the welcome suggestions are loaded after sending a message', () => {
+      cy.installUIToolsDefinition();
+
+      let endSuggestionsRequest = () => {};
+      const suggestionsRequest = new Promise<void>((resolve) => {
+        endSuggestionsRequest = resolve;
+      });
+
+      cy.intercept('POST', '**/complete/ui-tools', (req) => suggestionsRequest.then(() => req.reply([])));
+
+      HomePagePo.goTo();
+
+      chat.open();
+      chat.messagesPanel().processingState('Initializing').should('be.visible');
+      chat.muteAgent();
+
+      chat.sendMessage('Request');
+      chat.messagesPanel().processingState('Processing').should('be.visible').then(() => endSuggestionsRequest());
+
+      chat.getMessage(1).isCompleted();
+
+      waitForLabelUpdate();
+      chat.messagesPanel().processingState('Processing').should('be.visible');
+    });
+
+    after(() => {
+      cy.login();
+      cy.uninstallUIToolsDefinition();
+      cy.clearLocalStorage('rancher-ai-ui');
+    });
+  });
+
   describe('Scroll handling', () => {
     const history = new HistoryPo();
 

@@ -613,9 +613,12 @@ export function useChatMessageComposable(
     } catch (err) {
       warn('Failed to fetch UI tools calls for the Welcome message:', err);
     } finally {
-      welcomeMessage.completed = true;
+      // Keep the phase of a request sent by the user while the suggestions were loading
+      if (processingState.value?.phase === MessagePhase.Initializing) {
+        setProcessingState({ phase: MessagePhase.Idle });
+      }
 
-      setProcessingState({ phase: MessagePhase.Idle });
+      welcomeMessage.completed = true;
     }
   }
 
@@ -666,7 +669,7 @@ export function useChatMessageComposable(
 
       break;
     default:
-      setProcessingState({ phase: MessagePhase.GeneratingResponse });
+      setProcessingState({ phase: currentMsg.value.thinking ? MessagePhase.Thinking : MessagePhase.GeneratingResponse });
 
       if (data.startsWith(Tag.ProcessingSubagentInitStart) && data.endsWith(Tag.ProcessingSubagentInitEnd)) {
         const metadata = formatSubAgentProcessingMetadata(data);
