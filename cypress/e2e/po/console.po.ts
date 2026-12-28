@@ -112,4 +112,64 @@ export class ConsolePo extends ComponentPo {
   tokenUsagePartial() {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-token-usage-partial"]');
   }
+
+  manualContextActions() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-manual-context-actions"]');
+  }
+
+  addManualContextButton() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-add-context"]');
+  }
+
+  /**
+   * The "Add context" menu is rendered in a popover, outside the console.
+   */
+  addManualContextOption(id: string) {
+    return cy.get(`[data-testid="rancher-ai-ui-chat-console-add-context-${ id }"]`);
+  }
+
+  snapshotOption() {
+    return this.addManualContextOption('snapshot');
+  }
+
+  startSnapshot() {
+    this.addManualContextButton().click();
+    this.snapshotOption().click();
+    this.snapshotHighlight().should('exist');
+  }
+
+  closeSnapshotHint() {
+    return this.snapshotHint().find('[data-testid="banner-close"]').click();
+  }
+
+  snapshotHint() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-console-snapshot-hint"]');
+  }
+
+  /**
+   * Highlight overlay rendered on the page while selecting a UI area (outside the chat panel).
+   */
+  snapshotHighlight() {
+    return cy.get('[data-testid="rancher-ai-ui-snapshot-highlight"]');
+  }
+
+  /**
+   * Starts the area selection and selects the given element of the Rancher UI.
+   * `trigger` dispatches the events on the element itself, so the whole element is selected.
+   */
+  takeSnapshot(areaSelector: string) {
+    this.startSnapshot();
+    cy.get(areaSelector).first().trigger('mousemove', { force: true }).trigger('click', { force: true });
+  }
+
+  /**
+   * Sends a key to the area selection (listened at document level), e.g. ArrowUp, ArrowDown, Enter.
+   */
+  pressSnapshotKey(key: string) {
+    return cy.document().trigger('keydown', { key });
+  }
+
+  cancelSnapshot() {
+    return this.pressSnapshotKey('Escape');
+  }
 }

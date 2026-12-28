@@ -47,7 +47,7 @@ export function isContextLabelExceed(context: Partial<Context>): boolean {
 }
 
 export function contextLabel(context: Partial<Context>): string {
-  const label = context.valueLabel || context.value;
+  const label = context.valueLabel || (typeof context.value === 'string' ? context.value : context.tag);
 
   if (isContextLabelExceed(context)) {
     return `${ (label as string).substring(0, MAX_CONTEXT_LABEL_LENGTH) }...`;
