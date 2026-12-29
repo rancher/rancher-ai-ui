@@ -95,6 +95,11 @@ describe('Console Actions', () => {
     welcomeMessage.isCompleted();
   });
 
+  it('It should show the play icon instead of the send icon on the Send button', () => {
+    chat.console().sendButton().find('.icon-play').should('be.visible');
+    chat.console().sendButton().find('.icon-send').should('not.exist');
+  });
+
   it('It should send a message when clicking the Send button', () => {
     cy.enqueueLLMResponse(longResponsePayload);
 
@@ -109,13 +114,15 @@ describe('Console Actions', () => {
     // Verify that the stop button appears and the send button disappears after sending a message
     chat.console().sendButton().should('not.exist');
     chat.console().stopButton().should('exist');
+    // Rancher versions without the stop icon fall back to the close icon
+    chat.console().stopButton().find('.icon-stop, .icon-close').should('exist');
 
     const resultMessage = chat.getMessage(3);
 
     resultMessage.isCompleted();
 
     // Verify that the send button reappears and the stop button disappears after the message is completed
-    chat.console().sendButton().should('exist');
+    chat.console().sendButton().find('.icon-play').should('exist');
     chat.console().stopButton().should('not.exist');
   });
 

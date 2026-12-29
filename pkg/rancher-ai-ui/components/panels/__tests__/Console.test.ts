@@ -4,6 +4,7 @@ import Console from '../Console.vue';
 
 jest.mock('@shell/composables/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 jest.mock('vuex', () => ({ useStore: () => ({}) }));
+jest.mock('../../../utils/icon', () => ({ getIconWithFallback: (icon: string) => icon }));
 
 jest.mock('../../../composables/useInputComposable', () => ({
   useInputComposable: () => ({
@@ -69,5 +70,36 @@ describe('Console.vue - token usage', () => {
 
     expect(tokenUsageRow(wrapper).classList).not.toContain('token-usage-placeholder');
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
+  });
+});
+
+describe('Console.vue - send button', () => {
+  const sendButton = '[data-testid="rancher-ai-ui-chat-console-send-message"]';
+  const stopButton = '[data-testid="rancher-ai-ui-chat-console-stop-message"]';
+
+  const mountConsole = () => shallowMount(Console, {
+    props:  { activeChatId: 'chat-1' },
+    global: { stubs: { RcButton: { template: '<button><slot /></button>' } } }
+  });
+
+  it('should show the play icon instead of the send icon', () => {
+    const wrapper = mountConsole();
+
+    expect(wrapper.find(`${ sendButton } .icon-play`).exists()).toBe(true);
+    expect(wrapper.find('.icon-send').exists()).toBe(false);
+  });
+
+  it('should be replaced by the stop button while a response is pending and come back with the play icon', async() => {
+    const wrapper = mountConsole();
+
+    await wrapper.setProps({ pendingResponse: { id: 1 } } as any);
+
+    expect(wrapper.find(sendButton).exists()).toBe(false);
+    expect(wrapper.find(`${ stopButton } .icon-stop`).exists()).toBe(true);
+
+    await wrapper.setProps({ pendingResponse: null } as any);
+
+    expect(wrapper.find(stopButton).exists()).toBe(false);
+    expect(wrapper.find(`${ sendButton } .icon-play`).exists()).toBe(true);
   });
 });
