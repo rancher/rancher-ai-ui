@@ -7,6 +7,7 @@ import {
   MessagePlanning as MessagePlanningState,
   MessagePlanningStatus
 } from '../types';
+import { isPendingAuthenticationRequest } from '../utils/validator';
 
 /**
  * Manages the state of chat conversations within the Rancher AI UI.
@@ -50,12 +51,20 @@ const getters = {
   message: (state: State) => ({ chatId, messageId }: { chatId: string; messageId: number | string }) => {
     return state.chats[chatId]?.messages[messageId] || null;
   },
-  processingState: (state: State) => (chatId: string) => {
+  processingState: (state: State, _getters: any, _rootState: any, rootGetters: any) => (chatId: string) => {
     if (!state.metadata?.chatId) {
       return { phase: MessagePhase.Setup };
     }
 
     const messages = Object.values(state.chats[chatId]?.messages || {});
+
+    // An OAuth2 request waits for the user until it is answered, even if its response is already completed
+    if (messages.some(isPendingAuthenticationRequest)) {
+      return {
+        phase: MessagePhase.AwaitingConfirmation,
+        label: rootGetters['i18n/t']('ai.processing.label.authenticationRequired')
+      };
+    }
 
     if (
       messages.length && messages[messages.length - 1]?.role === Role.Assistant &&

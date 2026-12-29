@@ -21,6 +21,10 @@ const props = defineProps({
   pendingConfirmation: {
     type:    Boolean,
     default: false,
+  },
+  pendingAuthentication: {
+    type:    Boolean,
+    default: false,
   }
 });
 
@@ -49,6 +53,7 @@ function handleCollapse(isCollapsed: boolean) {
       :value="props.message.planningContent"
       :agents="props.agents"
       :disabled="props.disabled"
+      :pending-authentication="props.pendingAuthentication"
       @confirm="emit('confirm:message', { result: $event })"
       @stop="emit('stop:message')"
       @collapse="handleCollapse"

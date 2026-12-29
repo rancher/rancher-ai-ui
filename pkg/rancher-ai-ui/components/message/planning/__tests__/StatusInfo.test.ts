@@ -975,6 +975,27 @@ describe('StatusInfo.vue', () => {
       expect(wrapper.find('.cancel-button').exists()).toBe(true);
     });
 
+    it.each([
+      [MessagePlanningStatus.Pending, 2],
+      [MessagePlanningStatus.InProgress, 1],
+    ])('should only disable the actions of a plan %s during an OAuth2 request', (status, count) => {
+      const mountPlan = (pendingAuthentication: boolean) => shallowMount(StatusInfo, {
+        props: {
+          value: createMockMessagePlanning({
+            approval: true,
+            status
+          }),
+          agents: [],
+          pendingAuthentication
+        },
+        ...requiredSetup()
+      });
+      const actions = (wrapper: ReturnType<typeof mountPlan>) => wrapper.findAll('.planning-state-actions > *').map((button) => button.attributes('disabled'));
+
+      expect(actions(mountPlan(true))).toStrictEqual(Array(count).fill('true'));
+      expect(actions(mountPlan(false))).toStrictEqual(Array(count).fill('false'));
+    });
+
     it('should render result status when status is not Pending or InProgress', () => {
       const value = createMockMessagePlanning({
         approval: true,

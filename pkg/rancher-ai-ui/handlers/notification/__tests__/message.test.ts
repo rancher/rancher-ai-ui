@@ -68,7 +68,7 @@ describe('Desktop notifications', () => {
   it('should notify a sign-in request', () => {
     MessageChannel.send(store, storage, {
       role:            Role.System,
-      completed:       true,
+      completed:       false,
       templateContent: {
         component: MessageTemplateComponent.McpAuthenticationRequest,
         content:   {}

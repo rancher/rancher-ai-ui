@@ -36,6 +36,11 @@ const props = defineProps({
     type:     Boolean,
     default:  false,
   },
+  // The agent takes anything sent during an OAuth2 request as its answer: the plan can't be confirmed or stopped
+  pendingAuthentication: {
+    type:     Boolean,
+    default:  false,
+  },
 });
 
 const emit = defineEmits(['confirm', 'stop', 'collapse']);
@@ -265,6 +270,7 @@ onBeforeUnmount(() => {
           variant="link"
           :aria-label="t('ai.planning.actions.cancel')"
           class="cancel-button"
+          :disabled="props.pendingAuthentication"
           @click="emit('confirm', false)"
         >
           <span class="rc-button-label">
@@ -275,6 +281,7 @@ onBeforeUnmount(() => {
           small
           variant="tertiary"
           class="confirm-button"
+          :disabled="props.pendingAuthentication"
           :aria-label="t('ai.planning.actions.confirm')"
           @click="emit('confirm', true)"
         >
@@ -293,6 +300,7 @@ onBeforeUnmount(() => {
           variant="link"
           :aria-label="t('ai.planning.actions.cancelRunning')"
           class="cancel-button"
+          :disabled="props.pendingAuthentication"
           @click="emit('stop')"
         >
           <span class="rc-button-label">
@@ -494,6 +502,11 @@ onBeforeUnmount(() => {
       .icon {
         margin-right: 8px;
       }
+    }
+
+    .cancel-button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
   }
 
