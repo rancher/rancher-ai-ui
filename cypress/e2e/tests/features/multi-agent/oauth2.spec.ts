@@ -163,6 +163,32 @@ function simulateAgentAwaitingAuthentication(agent: 'current' | 'released' = 'cu
   });
 }
 
+/**
+ * Delivers the chunks to the chat through its open websocket, as if the agent had streamed them.
+ * The websocket is the target of the events, as the chat sends its answers to it.
+ */
+function receiveFromAgent(chunks: string[]) {
+  cy.window().then(async(win: any) => {
+    const ws = win.testWebSocket;
+
+    for (const data of chunks) {
+      await ws.onmessage({
+        data,
+        target: ws
+      });
+    }
+  });
+}
+
+/**
+ * Clicks as the browser does: a disabled button gets no event, unlike with click({ force: true }).
+ */
+function nativeClick(el: Cypress.Chainable<any>) {
+  el.then(($el) => {
+    $el[0].click();
+  });
+}
+
 describe('Multi Agent OAuth2 Authentication', () => {
   const chat = new ChatPo();
 
@@ -455,6 +481,98 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
       cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Cancel]);
     });
+  });
+
+  it('It should not send a suggestion, a previous message or the stop of a plan while the authentication request is pending', () => {
+    const suggestion = 'Show me the pods';
+    const suggestions = `<ui-tools>${ JSON.stringify([{
+      toolName: 'suggestions',
+      input:    { suggestion1: suggestion }
+    }]) }</ui-tools>`;
+    const plan = `<plan>${ JSON.stringify({
+      tasks: [{
+        task:           'add 2 and 3',
+        additionalInfo: '',
+        status:         'in_progress',
+        agent:          defaultAgent.name
+      }],
+      approval:      true,
+      status:        'in_progress',
+      awaitingInput: false
+    }) }</plan>`;
+
+    simulateAgentAwaitingAuthentication();
+
+    cy.enqueueLLMResponse({ text: 'Response message.' });
+
+    chat.sendMessage('Request message.');
+
+    const userMessage = chat.getMessage(2);
+    const editButton = () => userMessage.self().find('[data-testid="rancher-ai-ui-bubble-btn-icon-edit"]');
+    const resendButton = () => userMessage.self().find('[data-testid="rancher-ai-ui-bubble-btn-icon-backup"]');
+
+    chat.getMessage(3).isCompleted();
+
+    receiveFromAgent(['<message>', 'Suggestions.', suggestions, '</message>']);
+    receiveFromAgent(['<message>', plan, '</message>']);
+
+    const suggestionButton = () => chat.getMessage(4).tool().suggestions(0).label()
+      .contains(suggestion);
+    const cancelRunningButton = () => chat.getMessage(5).planning().cancelRunningButton();
+
+    suggestionButton().should('exist');
+    cancelRunningButton().should('be.enabled');
+    editButton().should('exist');
+    resendButton().should('exist');
+
+    receiveFromAgent(['<message>', oauth2Response, '</message>']);
+
+    // The message 6 is the response closed right after the request
+    const authRequestMessage = chat.getMessage(7);
+
+    authRequestMessage.containsTextValue('The tool you have selected requires authentication');
+
+    checkLocked();
+
+    cy.window().then((win) => {
+      (win as any).testWsSpy.resetHistory();
+    });
+
+    editButton().should('not.exist');
+    resendButton().should('not.exist');
+    cancelRunningButton().should('be.disabled');
+
+    nativeClick(cancelRunningButton());
+    nativeClick(suggestionButton());
+
+    chat.getMessage(8).checkNotExists();
+    checkLocked();
+
+    cy.get('@wsSend').should('not.be.called');
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', []);
+
+    // The sticky plan could cover the button at the top of the chat
+    authRequestMessage.cancelButton().click({ scrollBehavior: 'center' });
+
+    authRequestMessage.isCanceled();
+
+    // Everything is available again once the request has ended
+    cancelRunningButton().should('be.enabled');
+    editButton().should('exist');
+    resendButton().should('exist');
+
+    cy.enqueueLLMResponse({ text: 'Response to the suggestion.' });
+
+    nativeClick(suggestionButton());
+
+    chat.getMessage(8).containsTextValue(suggestion);
+
+    const responseMessage = chat.getMessage(9);
+
+    responseMessage.containsTextValue('Response to the suggestion.');
+    responseMessage.isCompleted();
+
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Cancel]);
   });
 
   it('It should keep the chat locked while the authentication window is open', () => {

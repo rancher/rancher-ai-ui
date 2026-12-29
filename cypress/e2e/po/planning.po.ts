@@ -59,6 +59,10 @@ export default class PlanningPo extends ComponentPo {
     return this.self().get('.rc-button').contains('Cancel');
   }
 
+  cancelRunningButton() {
+    return this.self().get('.planning-state-actions .cancel-button');
+  }
+
   toggleCollapseButton() {
     return this.self().get('[data-testid="rancher-ai-ui-planning-status-info-toggle-collapse-button"]');
   }
