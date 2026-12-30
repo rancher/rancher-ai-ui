@@ -95,6 +95,24 @@ describe('Console Actions', () => {
     welcomeMessage.isCompleted();
   });
 
+  it('It should show the play icon on the Send button when it is disabled and when it is enabled', () => {
+    // Empty input
+    chat.console().sendButton().should('be.disabled');
+    chat.console().sendButton().should('have.attr', 'aria-label', 'Send message');
+    chat.console().checkSendButtonIcon();
+
+    // Input with text
+    chat.console().textarea().type('User request');
+    chat.console().sendButton().should('be.enabled');
+    chat.console().sendButton().should('have.attr', 'aria-label', 'Send message');
+    chat.console().checkSendButtonIcon();
+
+    // Empty input again
+    chat.console().textarea().clear();
+    chat.console().sendButton().should('be.disabled');
+    chat.console().checkSendButtonIcon();
+  });
+
   it('It should send a message when clicking the Send button', () => {
     cy.enqueueLLMResponse(longResponsePayload);
 
@@ -109,6 +127,7 @@ describe('Console Actions', () => {
     // Verify that the stop button appears and the send button disappears after sending a message
     chat.console().sendButton().should('not.exist');
     chat.console().stopButton().should('exist');
+    chat.console().checkStopButtonIcon();
 
     const resultMessage = chat.getMessage(3);
 
@@ -116,6 +135,7 @@ describe('Console Actions', () => {
 
     // Verify that the send button reappears and the stop button disappears after the message is completed
     chat.console().sendButton().should('exist');
+    chat.console().checkSendButtonIcon();
     chat.console().stopButton().should('not.exist');
   });
 
@@ -132,6 +152,7 @@ describe('Console Actions', () => {
     // Verify that the stop button appears and the send button disappears after sending a message
     chat.console().sendButton().should('not.exist');
     chat.console().stopButton().should('exist');
+    chat.console().checkStopButtonIcon();
 
     const resultMessage = chat.getMessage(3);
 
@@ -142,6 +163,7 @@ describe('Console Actions', () => {
 
     // Verify that the send button reappears and the stop button disappears after stopping the message
     chat.console().sendButton().should('exist');
+    chat.console().checkSendButtonIcon();
     chat.console().stopButton().should('not.exist');
 
     // Verify that the result message does not contain the full long response after stopping it

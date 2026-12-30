@@ -2,12 +2,14 @@ import { ref } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import Console from '../Console.vue';
 
+const mockInputText = ref('');
+
 jest.mock('@shell/composables/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 jest.mock('vuex', () => ({ useStore: () => ({}) }));
 
 jest.mock('../../../composables/useInputComposable', () => ({
   useInputComposable: () => ({
-    inputText:         ref(''),
+    inputText:         mockInputText,
     updateInput:       jest.fn(),
     cleanInput:        (value: string) => value,
     cleanInputAndTags: (value: string) => value,
@@ -69,5 +71,44 @@ describe('Console.vue - token usage', () => {
 
     expect(tokenUsageRow(wrapper).classList).not.toContain('token-usage-placeholder');
     expect(wrapper.findComponent({ name: 'TokenUsage' }).props('usage')).toStrictEqual(usage);
+  });
+});
+
+describe('Console.vue - send button', () => {
+  const sendButton = '[data-testid="rancher-ai-ui-chat-console-send-message"]';
+  const stopButton = '[data-testid="rancher-ai-ui-chat-console-stop-message"]';
+
+  const mountConsole = (props = {}) => shallowMount(Console, {
+    props:  props as any,
+    global: { stubs: { RcButton: { template: '<button><slot /></button>' } } }
+  });
+
+  afterEach(() => {
+    mockInputText.value = '';
+  });
+
+  it.each([
+    ['enabled with text', 'User request', false, false],
+    ['disabled by an empty input', '', false, true],
+    ['disabled with the console', 'User request', true, true],
+  ])('should show the play icon when %s', (_, text, disabled, isButtonDisabled) => {
+    mockInputText.value = text;
+
+    const button = mountConsole({ disabled }).find(sendButton);
+
+    expect(button.attributes('disabled') !== undefined).toBe(isButtonDisabled);
+    expect(button.find('i').classes()).toStrictEqual(['icon', 'icon-lg', 'icon-play']);
+  });
+
+  it('should be replaced by the stop button while a response is pending, then be back with the play icon', async() => {
+    const wrapper = mountConsole({ pendingResponse: { id: '1' } });
+
+    expect(wrapper.find(sendButton).exists()).toBe(false);
+    expect(wrapper.find(stopButton).find('i').classes()).not.toContain('icon-play');
+
+    await wrapper.setProps({ pendingResponse: null } as any);
+
+    expect(wrapper.find(stopButton).exists()).toBe(false);
+    expect(wrapper.find(sendButton).find('i').classes()).toContain('icon-play');
   });
 });

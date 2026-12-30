@@ -158,6 +158,8 @@ describe('Chat', () => {
       chat.messagesPanel().processingState().contains('Preparing chat').should('be.visible');
       chat.isNotReady();
       chat.console().isDisabled();
+      chat.console().sendButton().should('be.disabled');
+      chat.console().checkSendButtonIcon();
       chat.context().isDisabled();
     });
 

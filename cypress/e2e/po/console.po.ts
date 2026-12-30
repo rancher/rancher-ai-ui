@@ -53,6 +53,27 @@ export class ConsolePo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-console-stop-message"]');
   }
 
+  /**
+   * Check that the Send button shows the play icon only
+   */
+  checkSendButtonIcon() {
+    this.sendButton().find('.icon')
+      .should('have.length', 1)
+      .and('be.visible')
+      .and('have.class', 'icon-play')
+      .and('not.have.class', 'icon-send');
+  }
+
+  /**
+   * Check that the Stop button shows the stop icon, or its fallback on Rancher versions without it
+   */
+  checkStopButtonIcon() {
+    this.stopButton().find('.icon')
+      .should('have.length', 1)
+      .and('have.attr', 'class')
+      .and('match', /icon-(stop|close)/);
+  }
+
   selectAgent() {
     return new SelectAgentPo();
   }
