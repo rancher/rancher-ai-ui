@@ -326,27 +326,12 @@ ai:
   processing:
     phase:
       idle: ''
-      setup: 'Preparing chat'
-      initializing: 'Initializing'
       thinking: 'Thinking'
-      working: 'Working'
-      processing: 'Processing'
-      awaitingConfirmation: 'Awaiting confirmation'
-      generatingResponse: 'Generating response'
-      processingSubagent: 'Processing Agent'
-      resumingAgent: 'Resuming Agent'
-      refreshingMcpToken: 'Refreshing authentication token'
-      processingTools: 'Processing UI tools'
-      confirming: 'Confirming'
-      finalizing: 'Finalizing results'
       connecting: 'Connecting'
       reconnecting: 'Reconnecting'
       connected: 'Connected'
       disconnected: 'Disconnected'
       connectionClosed: 'Connection closed'
-    label:
-      default: processing request
-      authenticationRequired: 'Awaiting authentication'
   planning:
     header:
       label:

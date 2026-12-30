@@ -117,7 +117,7 @@ describe('Chat', () => {
       chat.isReady();
       chat.console().isNotDisabled();
       chat.context().isNotDisabled();
-      chat.messagesPanel().processingState().should('not.exist');
+      chat.getMessage(1).isCompleted();
     });
 
     it('It should not become ready when chat is not initialized', () => {
@@ -155,60 +155,30 @@ describe('Chat', () => {
 
       chat.open();
 
-      chat.messagesPanel().processingState().contains('Preparing chat').should('be.visible');
       chat.isNotReady();
       chat.console().isDisabled();
       chat.context().isDisabled();
     });
 
-    it('it should show Generating response label and NOT UI tools label', () => {
-      HomePagePo.goTo();
-
-      chat.open();
-
-      const welcomeMessage = chat.getMessage(1);
-
-      welcomeMessage.isCompleted();
-
-      for (let i = 0; i < 2; i++) {
-        chat.sendMessage(`Request ${ i + 1 }`);
-
-        chat.messagesPanel().processingState('Generating response').should('be.visible');
-
-        chat.messagesPanel().processingState('Processing UI tools').should('not.exist');
-
-        const responseMessage = chat.getMessage(3 + (i * 2));
-
-        responseMessage.isCompleted();
-      }
-
-      chat.messagesPanel().processingState().should('not.exist');
-    });
-
-    it('it should show Generating response label AND UI tools label', () => {
+    it('it should show no processing label at the bottom of the chat, also with UI tools', () => {
       cy.installUIToolsDefinition();
 
       HomePagePo.goTo();
 
       chat.open();
 
-      const welcomeMessage = chat.getMessage(1);
-
-      welcomeMessage.isCompleted();
+      chat.getMessage(1).isCompleted();
 
       for (let i = 0; i < 2; i++) {
         chat.sendMessage(`Request ${ i + 1 }`);
 
-        chat.messagesPanel().processingState('Generating response').should('be.visible');
+        chat.console().stopButton().should('be.visible');
+        chat.messagesPanel().processingState().should('not.exist');
 
-        chat.messagesPanel().processingState('Processing UI tools').should('be.visible');
+        chat.getMessage(3 + (i * 2)).isCompleted();
 
-        const responseMessage = chat.getMessage(3 + (i * 2));
-
-        responseMessage.isCompleted();
+        chat.messagesPanel().processingState().should('not.exist');
       }
-
-      chat.messagesPanel().processingState().should('not.exist');
 
       cy.uninstallUIToolsDefinition();
     });
@@ -249,9 +219,6 @@ describe('Chat', () => {
       // Check for the reconnecting phase
       chat.isNotReady();
       chat.processingState('Reconnecting').should('be.visible');
-
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.isReady(20000);
       chat.processingState('Reconnecting').should('not.exist');
@@ -307,18 +274,12 @@ describe('Chat', () => {
       chat.isNotReady();
       chat.processingState('Reconnecting').should('be.visible');
 
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
-
       chat.close();
       chat.open();
 
       // Reconnection should happen and the chat should be ready after that
       chat.isNotReady();
       chat.processingState('Connecting').should('be.visible');
-
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.isReady(20000);
       chat.processingState('Connecting').should('not.exist');
@@ -348,9 +309,6 @@ describe('Chat', () => {
 
       cy.deleteRancherAIAgentDeployment();
 
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
-
       // Check for the disconnected phase and error message
       chat.isNotReady();
       chat.processingState('Disconnected').should('be.visible');
@@ -362,9 +320,6 @@ describe('Chat', () => {
       // Check for the reconnecting phase
       chat.isNotReady();
       chat.processingState('Connecting').should('be.visible');
-
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.isReady(20000);
       chat.processingState('Connecting').should('not.exist');
@@ -393,9 +348,6 @@ describe('Chat', () => {
       // Check for the reconnecting phase
       chat.isNotReady();
       chat.processingState('Connecting').should('be.visible');
-
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.isReady(20000);
       chat.processingState('Connecting').should('not.exist');
@@ -452,9 +404,6 @@ describe('Chat', () => {
       cy.installRancherAIService({ waitForAIServiceReady: false });
 
       chat.processingState('Connecting').should('be.visible');
-
-      // Verify that the processing message state is not visible when connection phase is visible
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.isReady(20000);
       chat.processingState('Connecting').should('not.exist');
@@ -645,21 +594,19 @@ describe('Chat', () => {
 
       chat.sendMessage('Create a pod named my-pod in default namespace');
 
-      const processingState = chat.messagesPanel().processingState('Awaiting confirmation');
+      const confirmationMessage = chat.getMessage(3);
 
-      // Verify the processing label is visible and not covered by the console panel
-      processingState.should('be.visible').then(($phase) => {
+      // Verify the confirmation buttons are visible and not covered by the context panel
+      confirmationMessage.confirmButton().should('be.visible').then(($button) => {
         chat.context().panel().then(($context) => {
-          const phaseRect = $phase[0].getBoundingClientRect();
+          const buttonRect = $button[0].getBoundingClientRect();
           const contextRect = $context[0].getBoundingClientRect();
 
-          expect(contextRect.top + 2).to.be.greaterThan(phaseRect.top);
+          expect(contextRect.top + 2).to.be.greaterThan(buttonRect.bottom);
         });
       });
 
       // Verify that the chat has scrolled down to the confirmation buttons and to the end of the confirmation message
-      const confirmationMessage = chat.getMessage(3);
-
       chat.messagesPanel().shouldBeScrolledIntoView(confirmationMessage.confirmButton());
       chat.messagesPanel().shouldBeScrolledIntoView(confirmationMessage.self());
       chat.messagesPanel().scrollButton().checkNotExists();
@@ -705,9 +652,6 @@ describe('Chat', () => {
       // Verify that the Request and Response messages are not visible
       chat.messagesPanel().shouldBeScrolledOutOfView(userMessage.self());
       chat.messagesPanel().shouldBeScrolledOutOfView(responseMessage.self());
-
-      // Verify that the processing state is not visible as we scroll up
-      chat.messagesPanel().shouldBeScrolledOutOfView(chat.messagesPanel().processingState());
 
       // Response is still streaming...
       responseMessage.isCompleted();
@@ -796,8 +740,6 @@ describe('Chat', () => {
         responseMessage.isCompleted();
       }
 
-      chat.messagesPanel().processingState().should('not.exist');
-
       chat.messagesPanel().scrollTop();
 
       // Fast scroll button should be visible
@@ -833,8 +775,6 @@ describe('Chat', () => {
 
         responseMessage.isCompleted();
       }
-
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.messagesPanel().scrollTop();
 
@@ -895,8 +835,6 @@ describe('Chat', () => {
         responseMessage.isCompleted();
       }
 
-      chat.messagesPanel().processingState().should('not.exist');
-
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
@@ -934,8 +872,6 @@ describe('Chat', () => {
 
         responseMessage.isCompleted();
       }
-
-      chat.messagesPanel().processingState().should('not.exist');
 
       chat.messagesPanel().scrollTop();
 
@@ -1068,8 +1004,6 @@ describe('Chat', () => {
         responseMessage.isCompleted();
       }
 
-      chat.messagesPanel().processingState().should('not.exist');
-
       chat.messagesPanel().scrollTop();
 
       // Verify that the last message is not visible
@@ -1157,8 +1091,6 @@ describe('Chat', () => {
 
       responseMessage.isCompleted();
 
-      chat.messagesPanel().processingState().should('not.exist');
-
       // Verify that the request message is visible and the response message is not fully visible as auto-scroll is off
       chat.messagesPanel().shouldBeScrolledIntoView(requestMessage.self());
       responseMessage.isFullyVisible().should('be.false');
@@ -1202,8 +1134,8 @@ describe('Chat', () => {
 
       planningMessage.self().should('exist');
 
-      // Wait for the processing state to disappear before continuing
-      chat.messagesPanel().processingState().should('not.exist');
+      // Wait for the end of the response before continuing
+      chat.getMessage(3).isCompleted();
 
       planningMessage.header().contains('All tasks have been completed');
       planningMessage.item(1).icon().should('have.class', 'icon-checkmark');
@@ -1222,8 +1154,6 @@ describe('Chat', () => {
         const responseMessage = chat.getMessage(5 + (i * 2));
 
         responseMessage.isCompleted();
-
-        chat.messagesPanel().processingState().should('not.exist');
       }
 
       planningMessage.toggleCollapseButton().scrollIntoView({ duration: 100 });
@@ -1271,8 +1201,6 @@ describe('Chat', () => {
         responseMessage.isCompleted();
       }
 
-      chat.messagesPanel().processingState().should('not.exist');
-
       // Verify that the request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom
       chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());
       chat.messagesPanel().shouldBeScrolledIntoView(chat.getMessage(5).self());
@@ -1312,8 +1240,6 @@ describe('Chat', () => {
 
         responseMessage.isCompleted();
       }
-
-      chat.messagesPanel().processingState().should('not.exist');
 
       // Verify that the request message is not visible and the last message is visible, meaning that the chat has scrolled to the bottom
       chat.messagesPanel().shouldBeScrolledOutOfView(chat.getMessage(2).self());

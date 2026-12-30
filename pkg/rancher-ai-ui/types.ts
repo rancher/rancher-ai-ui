@@ -51,7 +51,6 @@ export const enum Tag {
 
 export interface MessageProcessingState {
   phase: MessagePhase;
-  label?: string;
 }
 export interface ChatError {
   key?:     string;
@@ -109,7 +108,6 @@ export const enum MessagePhase {
   Processing = 'processing',
   AwaitingConfirmation = 'awaitingConfirmation',
   GeneratingResponse = 'generatingResponse',
-  ProcessingSubagent = 'processingSubagent',
   ResumingAgent = 'resumingAgent',
   RefreshingMcpToken = 'refreshingMcpToken',
   ProcessingTools = 'processingTools',
@@ -296,6 +294,26 @@ export interface ChatEvent {
   startedAt: string;
   durationMs?: number;
   tokens?: number;
+  interrupted?: boolean; // set by the UI: the AI agent cancelled the step and sends no end
+}
+
+export const enum MessageTimelineItemType {
+  Event = 'event',
+  Message = 'message',
+  Planning = 'planning',
+  Confirmation = 'confirmation',
+}
+
+/**
+ * Something that arrived while a message was open.
+ * The offsets are its place: the length of the texts of the message at its arrival.
+ */
+export interface MessageTimelineItem {
+  type: MessageTimelineItemType;
+  textOffset: number;
+  thinkingOffset: number;
+  event?: ChatEvent;
+  messageId?: number | string;
 }
 
 export interface Message {
@@ -314,7 +332,7 @@ export interface Message {
   showThinking?: boolean;
   showCompleteMessage?: boolean;
   tools?: ToolCall[];
-  events?: ChatEvent[];
+  timeline?: MessageTimelineItem[];
   actions?: MessageAction[];
   relatedResourcesActions?: MessageAction[];
   confirmation?: MessageConfirmation;

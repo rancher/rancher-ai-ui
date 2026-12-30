@@ -1,16 +1,52 @@
 import HomePagePo from '@rancher/cypress/e2e/po/pages/home.po';
 import ChatPo from '@/cypress/e2e/po/chat.po';
+import ChatPanelMenuPo from '@/cypress/e2e/po/chat-panel-menu.po';
+
+const getSocket = (win: any) => win.$globalApp.$store.getters['rancher-ai-ui/connection/ws'];
 
 /**
  * Deliver the given data to the chat as if it came from the agent, through the chat's open socket
  */
 function receiveFromAgent(chunks: string[]) {
   cy.window().then(async(win: any) => {
-    const ws = win.$globalApp.$store.getters['rancher-ai-ui/connection/ws'];
+    const ws = getSocket(win);
 
     for (const data of chunks) {
       await ws.onmessage(new MessageEvent('message', { data }));
     }
+  });
+}
+
+/**
+ * Send a request that never reaches the agent: only the simulated frames answer it
+ */
+function sendSimulatedRequest(chat: ChatPo, request = 'List the pods') {
+  cy.window().then((win) => {
+    cy.stub(getSocket(win), 'send').as('wsSend');
+  });
+
+  chat.sendMessage(request);
+  chat.getMessage(2).containsTextValue(request);
+}
+
+/**
+ * Stub the sign-in window, where the user signs in successfully
+ */
+function stubSignIn() {
+  cy.window().then((win) => {
+    cy.stub(win, 'open').callsFake(() => {
+      setTimeout(() => {
+        const channel = new BroadcastChannel('oauth_channel');
+
+        channel.postMessage({ type: 'oauth_success' });
+        channel.close();
+      }, 200);
+
+      return {
+        closed: false,
+        close:  () => {}
+      };
+    });
   });
 }
 
@@ -37,6 +73,9 @@ const uiToolsEvent = {
   name:      '',
   startedAt: '2026-12-30T09:54:43.581Z'
 };
+
+const mcpResponse = '<mcp-response>[{"namespace": "default", "kind": "Pod", "cluster": "local", "name": "nginx", "type": "pod"}]</mcp-response>';
+const authentication = '<authentication>{"type": "oauth2", "url": "https://idp.example/authorize", "agent": "fleet"}</authentication>';
 
 describe('Chat Events', () => {
   const chat = new ChatPo();
@@ -112,7 +151,7 @@ describe('Chat Events', () => {
     });
   });
 
-  it('It should show the whole event row directly above a plan card', () => {
+  it('It should show the whole event row below the plan card and above the result of its task', () => {
     const plan = (status: string) => `<plan>${ JSON.stringify({
       tasks: [
         {
@@ -153,7 +192,7 @@ describe('Chat Events', () => {
         ...subtaskToolEvent,
         durationMs: 830
       }),
-      '<mcp-response>[{"namespace": "default", "kind": "Pod", "cluster": "local", "name": "nginx", "type": "pod"}]</mcp-response>',
+      mcpResponse,
       'Result of T1.',
       end({
         ...subtaskEvent,
@@ -166,6 +205,15 @@ describe('Chat Events', () => {
 
     chat.getMessage(2).isCompleted();
     event.isNotCovered();
+
+    // The plan card is sticky: compare the places with the panel scrolled to the top
+    chat.messagesPanel().scrollTop();
+    chat.messagesPanel().areInOrder(
+      () => chat.getMessage(2).planning().self(),
+      () => chat.messagesPanel().getEvent('e1').self(),
+      () => event.self(),
+      () => chat.messagesPanel().getText('Result of T1.')
+    );
 
     event.toggle().click();
     event.details().should('exist');
@@ -193,23 +241,196 @@ describe('Chat Events', () => {
     event.details().should('not.exist');
   });
 
-  it('It should show the processing labels and no events with an agent that does not send the event ids', () => {
+  it('It should show no processing label at the bottom of the chat in any phase', () => {
+    const noLabel = () => chat.messagesPanel().processingState().should('not.exist');
+
+    sendSimulatedRequest(chat);
+    noLabel();
+
+    receiveFromAgent(['<message>', start(agentEvent), start(toolEvent)]);
+    chat.messagesPanel().getEvent('e2').running().should('exist');
+    noLabel();
+
+    receiveFromAgent(['There is one pod.', '<processing-ui-tools/>']);
+    chat.messagesPanel().getText('There is one pod.').should('exist');
+    noLabel();
+
+    receiveFromAgent(['<confirmation-response>{"type": "external", "name": "scale", "args": {"replicas": 2}}</confirmation-response>', '</message>']);
+    chat.getMessage(3).confirmButton().should('exist');
+    noLabel();
+  });
+
+  it('It should keep the details of an event open when other events are added and when the event ends', () => {
+    receiveFromAgent(['<message>', start(agentEvent), start(toolEvent)]);
+
+    const event = chat.messagesPanel().getEvent('e2');
+
+    event.title().should('contain', 'Rancher');
+    event.tool().should('contain', 'listPods');
+    event.toggle().click();
+    event.details().should('exist');
+
+    receiveFromAgent([
+      end({
+        ...toolEvent,
+        durationMs: 830
+      }),
+      'There is one pod.',
+      start(uiToolsEvent)
+    ]);
+
+    chat.messagesPanel().getEvent('e3').self().should('exist');
+    event.duration().should('exist');
+    event.details().should('exist');
+
+    receiveFromAgent([
+      end({
+        ...agentEvent,
+        durationMs: 4230,
+        tokens:     220
+      }),
+      '</message>'
+    ]);
+
+    chat.getMessage(2).isCompleted();
+    event.details().should('exist');
+  });
+
+  it('It should show the resources once, with the answer, and the UI tools selection below the answer', () => {
+    receiveFromAgent([
+      '<message>',
+      start(agentEvent),
+      'Looking for the pods.',
+      start(toolEvent),
+      end({
+        ...toolEvent,
+        durationMs: 830
+      }),
+      mcpResponse,
+      'There is one pod.',
+      start(uiToolsEvent),
+      end({
+        ...uiToolsEvent,
+        durationMs: 1200
+      }),
+      '</message>'
+    ]);
+
+    chat.getMessage(2).isCompleted();
+    chat.getMessage(2).resourceButton({ name: 'nginx' }).should('have.length', 1);
+
+    chat.messagesPanel().areInOrder(
+      () => chat.messagesPanel().getEvent('e1').self(),
+      () => chat.messagesPanel().getText('Looking for the pods.'),
+      () => chat.messagesPanel().getEvent('e2').self(),
+      () => chat.messagesPanel().getText('There is one pod.'),
+      () => chat.getMessage(2).resourceButton({ name: 'nginx' }),
+      () => chat.messagesPanel().getEvent('e3').self()
+    );
+  });
+
+  it('It should not let the user send a request while the sign-in is open, and show the Stop button until the end of the message', () => {
+    stubSignIn();
+    sendSimulatedRequest(chat);
+
+    receiveFromAgent(['<message>', authentication]);
+
+    chat.getMessage(4).confirmButton().should('be.visible');
+    chat.console().sendButton().should('not.exist');
+    chat.console().stopButton().should('exist');
+
+    chat.getMessage(4).confirmButton().click();
+    cy.get('@wsSend').should('have.been.calledWith', 'authentication_confirmed');
+
+    chat.console().stopButton().should('exist');
+
+    receiveFromAgent([start(agentEvent), 'There is one pod.']);
+
+    chat.messagesPanel().getText('There is one pod.').should('exist');
+    chat.console().stopButton().should('exist');
+    chat.messagesPanel().areInOrder(
+      () => chat.getMessage(4).self(),
+      () => chat.messagesPanel().getEvent('e1').self(),
+      () => chat.messagesPanel().getText('There is one pod.')
+    );
+
+    receiveFromAgent(['</message>']);
+
+    chat.getMessage(3).isCompleted();
+    chat.console().stopButton().should('not.exist');
+    chat.console().sendButton().should('exist');
+  });
+
+  [
+    {
+      name: 'a sign-in request',
+      stop: () => receiveFromAgent([authentication])
+    },
+    {
+      name: 'the end of the message',
+      stop: () => receiveFromAgent(['</message>'])
+    },
+    {
+      name: 'the end of the connection',
+      stop: () => cy.window().then((win) => getSocket(win).close())
+    }
+  ].forEach(({ name, stop }) => {
+    it(`It should not show an event as running, nor its duration, after ${ name }`, () => {
+      const event = chat.messagesPanel().getEvent('e1');
+
+      receiveFromAgent(['<message>', 'Let me see.', start(agentEvent)]);
+      event.running().should('exist');
+
+      stop();
+
+      event.running().should('not.exist');
+      event.duration().should('not.exist');
+      chat.messagesPanel().areInOrder(() => chat.messagesPanel().getText('Let me see.'), () => event.self());
+    });
+  });
+
+  it('It should keep the place of the system messages that are added while a request runs', () => {
+    const chatMenu = new ChatPanelMenuPo();
+
+    sendSimulatedRequest(chat);
+    receiveFromAgent(['<message>', start(agentEvent)]);
+    chat.messagesPanel().getEvent('e1').self().should('exist');
+
+    chatMenu.toggleMenu();
+    chatMenu.clickOption('Turn Auto-Scroll OFF');
+    chat.getMessage(4).containsTextValue('auto-scroll');
+
+    receiveFromAgent([start(toolEvent), 'There is one pod.', '<error>{"message": "boom"}</error>']);
+    chat.getMessage(5).containsTextValue('boom');
+
+    receiveFromAgent([start(uiToolsEvent), '</message>']);
+    chat.getMessage(3).isCompleted();
+
+    chat.messagesPanel().areInOrder(
+      () => chat.messagesPanel().getEvent('e1').self(),
+      () => chat.getMessage(4).self(),
+      () => chat.messagesPanel().getEvent('e2').self(),
+      () => chat.messagesPanel().getText('There is one pod.'),
+      () => chat.getMessage(5).self(),
+      () => chat.messagesPanel().getEvent('e3').self()
+    );
+  });
+
+  it('It should show the answer without events, label and tags with an agent that does not send the event ids', () => {
     const released = {
       name:  'rancher',
       query: 'List the pods'
     };
 
     receiveFromAgent(['<message>', start(released)]);
+    chat.messagesPanel().processingState().should('not.exist');
 
-    chat.messagesPanel().processingState('Rancher: List the pods').should('exist');
-
-    receiveFromAgent([end(released), 'There is one pod.', '<processing-ui-tools/>']);
-
-    chat.messagesPanel().processingState('Processing UI tools').should('exist');
-
-    receiveFromAgent(['</message>']);
+    receiveFromAgent([end(released), 'There is one pod.', '<processing-ui-tools/>', '</message>']);
 
     chat.getMessage(2).isCompleted();
+    chat.getMessage(2).containsTextValue('There is one pod.');
+    chat.getMessage(2).self().should('not.contain.text', 'processing-');
     chat.messagesPanel().getEvents().should('not.exist');
+    chat.messagesPanel().processingState().should('not.exist');
   });
 });

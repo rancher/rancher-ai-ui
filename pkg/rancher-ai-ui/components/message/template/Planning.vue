@@ -3,7 +3,6 @@ import { type PropType } from 'vue';
 import { Agent, Message } from '../../../types';
 import StatusInfo from '../planning/StatusInfo.vue';
 import ApprovalInfo from '../planning/ApprovalInfo.vue';
-import MessageComponent from '../index.vue';
 
 const props = defineProps({
   message: {
@@ -17,19 +16,15 @@ const props = defineProps({
   disabled: {
     type:    Boolean,
     default: false,
-  },
-  pendingConfirmation: {
-    type:    Boolean,
-    default: false,
   }
 });
 
-const emit = defineEmits(['update:message', 'confirm:message', 'send:message', 'stop:message', 'collapse']);
+const emit = defineEmits(['update:message', 'confirm:message', 'stop:message', 'collapse']);
 
 function handleCollapse(isCollapsed: boolean) {
   emit('collapse');
   emit('update:message', {
-    ...props.message,
+    id:              props.message.id,
     planningContent: {
       ...props.message.planningContent,
       isCollapsed
@@ -58,15 +53,6 @@ function handleCollapse(isCollapsed: boolean) {
       :principal="props.message?.templateContent?.content.principal"
       :disabled="props.disabled"
       :timestamp="props.message.timestamp"
-    />
-    <MessageComponent
-      v-else
-      :message="props.message"
-      :disabled="props.disabled"
-      :pending-confirmation="props.pendingConfirmation"
-      @update:message="emit('update:message', $event)"
-      @confirm:message="emit('confirm:message', $event)"
-      @send:message="emit('send:message', $event)"
     />
   </div>
 </template>

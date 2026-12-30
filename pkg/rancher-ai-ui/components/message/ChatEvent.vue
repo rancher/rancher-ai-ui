@@ -54,8 +54,8 @@ const duration = computed(() => {
   return ms < 1000 ? `${ ms }ms` : elapsedTime(Math.round(ms / 1000)).label;
 });
 
-// The end of an event can be missing: nothing runs anymore once the message is completed
-const isRunning = computed(() => !duration.value && !props.messageCompleted);
+// The end of an event can be missing: nothing runs anymore once it is interrupted or the message is completed
+const isRunning = computed(() => !duration.value && !props.event.interrupted && !props.messageCompleted);
 
 const details = computed(() => [
   {

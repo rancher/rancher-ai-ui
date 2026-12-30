@@ -17,6 +17,18 @@ export default class ChatEventPo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-event-title"]');
   }
 
+  tool() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-event-tool"]');
+  }
+
+  running() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-event-running"]');
+  }
+
+  duration() {
+    return this.self().find('[data-testid="rancher-ai-ui-chat-event-duration"]');
+  }
+
   details() {
     return this.self().find('[data-testid="rancher-ai-ui-chat-event-details"]');
   }

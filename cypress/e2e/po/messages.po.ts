@@ -7,11 +7,10 @@ export default class MessagesPo extends ComponentPo {
     super('[data-testid="rancher-ai-ui-chat-messages"]');
   }
 
-  processingState(label?: string) {
-    if (label) {
-      return this.self().get(`[data-testid="rancher-ai-ui-processing-message-state-${ label.toLowerCase().replace(/\s/g, '-') }"]`);
-    }
-
+  /**
+   * The old label at the bottom of the messages. Use it only to check that it is not there.
+   */
+  processingState() {
     return this.self().get('[data-testid^="rancher-ai-ui-processing-message-state-"]');
   }
 
@@ -95,6 +94,27 @@ export default class MessagesPo extends ComponentPo {
 
   getEvent(id: string) {
     return new ChatEventPo(id);
+  }
+
+  /**
+   * The part of an answer with the given text. The Events divide one answer into several parts.
+   */
+  getText(value: string) {
+    return this.self().contains('[data-testid="rancher-ai-ui-chat-message-formatted-content"]', value);
+  }
+
+  /**
+   * Asserts that every element is entirely above the next one.
+   */
+  areInOrder(...elements: (() => Cypress.Chainable<any>)[]) {
+    elements.slice(1).forEach((lower, i) => {
+      elements[i]().then(($upper) => {
+        lower().should(($lower) => {
+          expect($upper[0].isConnected, 'upper element is in the page').to.equal(true);
+          expect($upper[0].getBoundingClientRect().bottom, 'bottom of the upper element').to.be.at.most($lower[0].getBoundingClientRect().top + 1);
+        });
+      });
+    });
   }
 
   getErrorMessage(index: number) {

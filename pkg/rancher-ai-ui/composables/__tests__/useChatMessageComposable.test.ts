@@ -1306,34 +1306,6 @@ describe('useChatMessageComposable', () => {
       expect(hasProcessingToolsPhase).toBe(true);
     });
 
-    it('Tag.ProcessingSubagentInitStart - should set processing subagent phase', async() => {
-      const agents = computed(() => [
-        {
-          name:        'test-agent',
-          displayName: 'Test Agent',
-          description: 'Test'
-        }
-      ]);
-
-      mockComponent = mount(createTestComponent({ agents }));
-      const { onmessage } = mockComponent.vm;
-
-      // Setup: trigger message start first
-      await onmessage({ data: '<message>' } as MessageEvent);
-
-      mockStore.commit.mockClear();
-
-      const subagentEvent = { data: '<processing-subagent-start>{"name":"test-agent","query":"What is Kubernetes?"}</processing-subagent-start>' } as MessageEvent;
-
-      await onmessage(subagentEvent);
-
-      // VERIFY: processing phase set to processingSubagent with label
-      expect(mockStore.commit).toHaveBeenCalledWith(
-        'rancher-ai-ui/chat/setProcessingState',
-        expect.objectContaining({ processingState: expect.objectContaining({ phase: 'processingSubagent' }) })
-      );
-    });
-
     it('Tag.ProcessingSubagentCompleteStart/End - should handle subagent completion', async() => {
       mockComponent = mount(createTestComponent());
       const { onmessage } = mockComponent.vm;

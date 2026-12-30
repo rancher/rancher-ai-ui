@@ -53,6 +53,12 @@ const isThinking = computed(() => props.message.role === RoleEnum.Assistant &&
   (props.message.thinking || !props.message.formattedMessageContent)
 );
 
+// Thoughts without an answer, e.g. between two events: without the button the bubble looks empty
+const isThinkingOnly = computed(() => !!props.message.completed &&
+  !props.message.formattedMessageContent &&
+  !props.message.confirmation
+);
+
 function handleCopy() {
   let text = extractMessageText(props.message);
 
@@ -78,7 +84,7 @@ function handleShowCompleteMessage() {
   const showCompleteMessage = !props.message.showCompleteMessage;
 
   nextTick(() => emit('update:message', {
-    ...props.message,
+    id: props.message.id,
     showCompleteMessage
   }));
 }
@@ -87,7 +93,7 @@ function handleShowThinking() {
   const showThinking = !props.message.showThinking;
 
   nextTick(() => emit('update:message', {
-    ...props.message,
+    id: props.message.id,
     showThinking
   }));
 }
@@ -240,13 +246,13 @@ function handleToolAction(event: ToolActionEvent) {
           />
         </div>
         <RcButton
-          v-if="props.message.role === RoleEnum.Assistant && !!props.message.thinkingContent && props.message.showThinking"
+          v-if="props.message.role === RoleEnum.Assistant && !!props.message.thinkingContent && (props.message.showThinking || isThinkingOnly)"
           class="inline-button"
           small
           variant="ghost"
           @click="handleShowThinking"
         >
-          <a>{{ t('ai.message.actions.hideThinking') }}</a>
+          <a>{{ props.message.showThinking ? t('ai.message.actions.hideThinking') : t('ai.message.actions.tooltip.showThinking') }}</a>
         </RcButton>
         <RcButton
           v-if="!!props.message.summaryContent"

@@ -89,7 +89,7 @@ describe('Messages.vue - chat events', () => {
   const part = (row: DOMWrapper<Element>, name: string) => row.find(`[data-testid="rancher-ai-ui-chat-event-${ name }"]`);
   const toggle = (row: DOMWrapper<Element>) => part(row, 'toggle').trigger('click');
   const bubbles = () => wrapper.findAll('.bubble');
-  const order = () => wrapper.findAll(`${ EVENT }, .bubble, .planning`).map((e) => e.attributes('data-testid'));
+  const order = () => wrapper.findAll(`${ EVENT }, .bubble, .planning`).map((e) => e.attributes('data-testid')?.replace('rancher-ai-ui-chat-event-', '') || e.classes()[0]);
 
   beforeEach(() => {
     store = createStore({
@@ -120,7 +120,6 @@ describe('Messages.vue - chat events', () => {
     }), {
       global: {
         plugins:    [store],
-        stubs:      { Processing: true },
         directives: { 'clean-html': {} }
       }
     });
@@ -128,7 +127,7 @@ describe('Messages.vue - chat events', () => {
 
   afterEach(() => wrapper.unmount());
 
-  it('should show a running event before the answer has any text, with the generic processing label', async() => {
+  it('should show a running event before the answer has any text', async() => {
     await receive('<message>', start(agentEvent));
 
     expect(events()).toHaveLength(1);
@@ -139,7 +138,7 @@ describe('Messages.vue - chat events', () => {
     expect(chat.processingState.value).toStrictEqual({ phase: 'generatingResponse' });
   });
 
-  it('should show the events of a supervisor request above its bubble, in the order of their starts', async() => {
+  it('should show the events of a supervisor request around its bubble, in the order of their starts', async() => {
     await receive(
       '<message>',
       start(agentEvent),
@@ -171,12 +170,7 @@ describe('Messages.vue - chat events', () => {
       '</message>'
     );
 
-    expect(order()).toStrictEqual([
-      'rancher-ai-ui-chat-event-e1',
-      'rancher-ai-ui-chat-event-e2',
-      'rancher-ai-ui-chat-event-e3',
-      'rancher-ai-ui-chat-message-box-1',
-    ]);
+    expect(order()).toStrictEqual(['e1', 'e2', 'bubble', 'e3']);
     expect(wrapper.find(`.bubble ${ EVENT }`).exists()).toBe(false);
     expect(bubbles()[0].text()).toBe('There is one pod.');
 
@@ -285,8 +279,8 @@ describe('Messages.vue - chat events', () => {
       })
     );
 
-    expect(order()).toStrictEqual(['rancher-ai-ui-chat-event-e1', 'rancher-ai-ui-chat-message-box-1']);
-    expect(wrapper.find('.planning').exists()).toBe(true);
+    // The bubble shows that the answer is on its way
+    expect(order()).toStrictEqual(['planning', 'e1', 'bubble']);
   });
 
   it.each([
@@ -312,20 +306,13 @@ describe('Messages.vue - chat events', () => {
     expect(part(event('e1'), 'tokens').exists()).toBe(false);
   });
 
-  it('should show the label and no event with the released AI agent', async() => {
+  it('should show no event with the released AI agent', async() => {
     const released = {
       name:  'rancher',
       query: 'List the pods'
     };
 
-    await receive('<message>', start(released));
-
-    expect(chat.processingState.value).toStrictEqual({
-      phase: 'processingSubagent',
-      label: 'Rancher Agent: List the pods'
-    });
-
-    await receive(end(released), 'There is one pod.', '</message>');
+    await receive('<message>', start(released), end(released), 'There is one pod.', '</message>');
 
     expect(events()).toHaveLength(0);
     expect(bubbles()[0].text()).toBe('There is one pod.');
@@ -342,5 +329,15 @@ describe('Messages.vue - chat events', () => {
     await receive(start(uiToolsEvent));
 
     expect(panel.scrollTop).toBe(500);
+
+    // Reading the details or the end of the event does not move the chat
+    panel.scrollTop = 0;
+    await toggle(event('e3'));
+    await receive(end({
+      ...uiToolsEvent,
+      durationMs: 1200
+    }));
+
+    expect(panel.scrollTop).toBe(0);
   });
 });

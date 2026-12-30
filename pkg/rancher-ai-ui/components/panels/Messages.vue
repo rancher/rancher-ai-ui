@@ -8,6 +8,9 @@ import {
   Message, FormattedMessage, Role, ChatError, MessageTemplateComponent, MessagePhase,
   MessageInternalSource,
   MessageProcessingState,
+  MessageTimelineItem,
+  MessageTimelineItemType,
+  ChatEvent as ChatEventData,
   StorageKey,
   Agent
 } from '../../types';
@@ -20,7 +23,6 @@ import SystemMessage from '../message/template/SystemMessage.vue';
 import McpAuthenticationRequest from '../message/template/McpAuthenticationRequest.vue';
 import Planning from '../message/template/Planning.vue';
 import ScrollButton from '../ScrollButton.vue';
-import Processing from '../Processing.vue';
 import { useScrollComposable } from '../../composables/useScrollComposable';
 import { useLocalStorageComposable } from '../../composables/useLocalStorageComposable';
 
@@ -29,6 +31,22 @@ import { useLocalStorageComposable } from '../../composables/useLocalStorageComp
  *
  * Everything related to message rendering and auto-scrolling is handled here.
  */
+
+/**
+ * What is drawn on its own: an event, a text bubble or a template, in the order of arrival.
+ */
+interface MessageRow {
+  key: string;
+  message: FormattedMessage;
+  event?: ChatEventData;
+  isTemplate?: boolean;
+  isEmbedded?: boolean; // another message, which arrived while this one was open
+}
+
+interface MessageGroup {
+  message: Message;
+  rows: MessageRow[];
+}
 
 const FALLBACK_VIEWPORT_HEIGHT = 600;
 const RESPONSE_PEEK_HEIGHT = 100;
@@ -96,7 +114,7 @@ const containerRef = (count: number, index: number) => {
     // Assign the second-to-last user message container for auto-scrolling
     // If this is a user message, the last one will be system or assistant message
     if (index === count - 2) {
-      if (props.messages[index]?.role === Role.User) {
+      if (messageGroups.value[index]?.message.role === Role.User) {
         lastUserMessageContainer.value = (elem as ComponentPublicInstance)?.$el || elem;
       } else {
         lastUserMessageContainer.value = null;
@@ -118,8 +136,11 @@ function setupObserver(newContainer: HTMLDivElement | null) {
 
   // Setup new observer on the last message container
   if (newContainer) {
-    lastMessageObserver.value = new MutationObserver(() => {
-      handleMessageScroll();
+    lastMessageObserver.value = new MutationObserver((mutations) => {
+      // Opening the details of an event, or its end, must not move the chat
+      if (!mutations.every(({ target }) => isInsideEvent(target))) {
+        handleMessageScroll();
+      }
     });
 
     lastMessageObserver.value.observe(newContainer, {
@@ -128,6 +149,10 @@ function setupObserver(newContainer: HTMLDivElement | null) {
       characterData: true,
     });
   }
+}
+
+function isInsideEvent(node: Node) {
+  return !!(node instanceof Element ? node : node.parentElement)?.closest('.chat-event');
 }
 
 /**
@@ -145,9 +170,9 @@ function handleMessageScroll() {
     return;
   }
 
-  const lastMessage = props.messages[props.messages.length - 1];
+  const lastRow = messageGroups.value[messageGroups.value.length - 1]?.rows.slice(-1)[0];
 
-  const isAssistantMessage = lastMessage?.role === Role.Assistant;
+  const isAssistantMessage = lastRow?.message.role === Role.Assistant;
   const isErrorMessage = props.systemErrors?.length > 0;
 
   if (!isAssistantMessage || isErrorMessage) {
@@ -193,22 +218,146 @@ const {
   () => props.layout
 );
 
-function hasBubble(message: Message) {
-  return !!(message.messageContent ||
-    message.thinkingContent ||
-    message.confirmation ||
-    message.templateContent);
+function formatMessage(m: Message): FormattedMessage {
+  return {
+    ...m,
+    formattedMessageContent:  m.role === Role.Assistant || !!m.summaryContent ? formatMessageContent(m.messageContent || '') : m.messageContent,
+    formattedThinkingContent: m.role === Role.Assistant ? formatMessageContent(m.thinkingContent || '') : '',
+  };
 }
 
-const formattedMessages = computed<FormattedMessage[]>(() => {
-  return [...props.messages]
-    .filter((m) => hasBubble(m) || m.events?.length)
-    .map((m) => ({
-      ...m,
-      formattedMessageContent:  m.role === Role.Assistant || !!m.summaryContent ? formatMessageContent(m.messageContent || '') : m.messageContent,
-      formattedThinkingContent: m.role === Role.Assistant ? formatMessageContent(m.thinkingContent || '') : '',
+/**
+ * Divides a message at the items of its timeline.
+ * Messages from the history have no timeline: the template comes first and all the text is one bubble.
+ */
+function getMessageRows(message: Message): MessageRow[] {
+  const { messageContent = '', thinkingContent = '', timeline = [] } = message;
+  const isPlanning = message.templateContent?.component === MessageTemplateComponent.Planning;
+
+  const rows: MessageRow[] = [];
+  const bubbles: FormattedMessage[] = [];
+
+  let textStart = 0;
+  let thinkingStart = 0;
+  let bubbleKey = 'bubble';
+
+  const addTemplate = () => rows.push({
+    key:        'template',
+    message:    formatMessage(message),
+    isTemplate: true
+  });
+
+  const addBubble = ({ end, confirmation, force }: { end?: MessageTimelineItem; confirmation?: Message['confirmation']; force?: boolean }) => {
+    // The plan card has the text of the approval
+    if (isPlanning && message.planningContent?.approval) {
+      return;
+    }
+
+    const text = messageContent.slice(textStart, end?.textOffset);
+    const thinking = thinkingContent.slice(thinkingStart, end?.thinkingOffset);
+
+    if (!force && !confirmation && !text.trim() && !thinking.trim()) {
+      return;
+    }
+
+    const bubble = formatMessage({
+      ...message,
+      messageContent:  text,
+      thinkingContent: thinking,
+      confirmation,
+      // Only the last text is still being written
+      ...(end ? {
+        thinking:  false,
+        completed: true
+      } : {})
+    });
+
+    bubbles.push(bubble);
+    rows.push({
+      key:     bubbleKey,
+      message: bubble
+    });
+  };
+
+  if (message.templateContent && !timeline.some(({ type }) => type === MessageTimelineItemType.Planning)) {
+    addTemplate();
+
+    if (!isPlanning) {
+      return rows;
+    }
+  }
+
+  timeline.forEach((item, index) => {
+    addBubble({
+      end:          item,
+      confirmation: item.type === MessageTimelineItemType.Confirmation ? message.confirmation : undefined
+    });
+
+    textStart = item.textOffset;
+    thinkingStart = item.thinkingOffset;
+    bubbleKey = `bubble-${ index }`;
+
+    if (item.event) {
+      rows.push({
+        key:   item.event.id,
+        event: item.event,
+        message
+      });
+    } else if (item.type === MessageTimelineItemType.Planning) {
+      addTemplate();
+    } else if (item.messageId) {
+      const embedded = props.messages.find(({ id }) => id === item.messageId);
+
+      if (embedded) {
+        rows.push(...getMessageRows(embedded).map((row) => ({
+          ...row,
+          key:        `message-${ item.messageId }`,
+          isEmbedded: true
+        })));
+      }
+    }
+  });
+
+  const hasTimelineConfirmation = timeline.some(({ type }) => type === MessageTimelineItemType.Confirmation);
+
+  addBubble({ confirmation: hasTimelineConfirmation ? undefined : message.confirmation });
+
+  // The plan card alone: show that the answer is on its way, or what belongs to an answer without text
+  if (isPlanning && !bubbles.length) {
+    const isWaiting = !message.completed && !isAwaitingConfirmation.value;
+    const hasExtras = message.tools?.length || message.relatedResourcesActions?.length || message.sourceLinks?.length;
+
+    if (isWaiting || hasExtras) {
+      addBubble({ force: true });
+    }
+  }
+
+  // Shown once, with the last text of the answer
+  const answer = [...bubbles].reverse().find((b) => b.messageContent?.trim() || b.confirmation) || bubbles[bubbles.length - 1];
+
+  bubbles.filter((b) => b !== answer).forEach((b) => Object.assign(b, {
+    tools:                   undefined,
+    actions:                 undefined,
+    relatedResourcesActions: undefined,
+    sourceLinks:             undefined
+  }));
+
+  return rows;
+}
+
+const isAwaitingConfirmation = computed(() => props.processingState?.phase === MessagePhase.AwaitingConfirmation);
+
+// The messages are in the order of their arrival
+const messageGroups = computed<MessageGroup[]>(() => {
+  const embeddedIds = new Set(props.messages.flatMap((m) => m.timeline || []).map(({ messageId }) => messageId).filter((id) => id));
+
+  return props.messages
+    .filter(({ id }) => !embeddedIds.has(id))
+    .map((message) => ({
+      message,
+      rows: getMessageRows(message)
     }))
-    .sort((a, b) => ((Number(a.timestamp) || 0) - (Number(b.timestamp) || 0)) || (`${ a.id  }`).localeCompare(`${ b.id  }`));
+    .filter(({ rows }) => rows.length);
 });
 
 const systemErrorMessages = computed<FormattedMessage[]>(() => {
@@ -223,9 +372,14 @@ const systemErrorMessages = computed<FormattedMessage[]>(() => {
   }));
 });
 
-const hasUserMessages = computed(() => formattedMessages.value.some((message) => message.role === Role.User));
+function getMessageAttributes({ id, completed }: Message) {
+  return {
+    'data-testid':     `rancher-ai-ui-chat-message-box-${ id }`,
+    'data-teststatus': `rancher-ai-ui-chat-message-status-${ id }-${ completed ? 'completed' : 'inprogress' }`,
+  };
+}
 
-function getMessageTemplate(component: MessageTemplateComponent) {
+function getMessageTemplate(component?: MessageTemplateComponent) {
   switch (component) {
   case MessageTemplateComponent.Welcome:
     return Welcome;
@@ -240,6 +394,10 @@ function getMessageTemplate(component: MessageTemplateComponent) {
   default:
     return null;
   }
+}
+
+function isSplash({ templateContent }: Message) {
+  return templateContent?.component === MessageTemplateComponent.Welcome || templateContent?.component === MessageTemplateComponent.NoPermission;
 }
 
 // Scroll when the active chat changes
@@ -264,18 +422,13 @@ watch(
  */
 watch(
   lastMessageContainer,
-  (container) => setupObserver(container)
-);
+  (container) => {
+    setupObserver(container);
 
-// The events are outside of the observed message container
-watch(
-  () => props.messages[props.messages.length - 1]?.events?.length,
-  (count) => {
-    if (count) {
+    if (container) {
       handleMessageScroll();
     }
-  },
-  { flush: 'post' }
+  }
 );
 
 onBeforeUnmount(() => {
@@ -293,52 +446,59 @@ onBeforeUnmount(() => {
     class="chat-messages"
     data-testid="rancher-ai-ui-chat-messages"
   >
-    <template
-      v-for="(message, i) in formattedMessages"
-      :key="i"
+    <div
+      v-for="({ message, rows }, i) in messageGroups"
+      :key="message.id"
+      :ref="containerRef(messageGroups.length, i)"
+      class="chat-message-group"
+      :class="{
+        'has-planning': !!message.planningContent,
+        'is-splash': isSplash(message),
+      }"
+      v-bind="getMessageAttributes(message)"
     >
-      <ChatEvent
-        v-for="event in message.events"
-        :key="event.id"
-        :class="{ 'disabled-panel': props.disabled }"
-        :event="event"
-        :agents="props.agents"
-        :message-completed="message.completed"
-      />
-      <component
-        :is="getMessageTemplate(message.templateContent?.component)"
-        v-if="!!message.templateContent"
-        :ref="containerRef(formattedMessages.length, i)"
-        :class="{
-          'chat-message-template': formattedMessages.length > 1,
-        }"
-        :data-testid="`rancher-ai-ui-chat-message-box-${ message.id }`"
-        :data-teststatus="`rancher-ai-ui-chat-message-status-${ message.id }-${ message.completed ? 'completed' : 'inprogress' }`"
-        :agents="props.agents"
-        :disabled="props.disabled"
-        :pending-response="props.pendingResponse"
-        :pending-confirmation="props.processingState?.phase === MessagePhase.AwaitingConfirmation"
-        :message="message"
-        @update:message="emit('update:message', $event)"
-        @send:message="emit('send:message', $event)"
-        @confirm:message="emit('confirm:message', $event)"
-        @stop:message="emit('stop:message')"
-        @collapse="keepScrollingToBottom"
-      />
-      <MessageComponent
-        v-else-if="hasBubble(message)"
-        :ref="containerRef(formattedMessages.length, i)"
-        :data-testid="`rancher-ai-ui-chat-message-box-${ message.id }`"
-        :data-teststatus="`rancher-ai-ui-chat-message-status-${ message.id }-${ message.completed ? 'completed' : 'inprogress' }`"
-        :message="message"
-        :disabled="props.disabled"
-        :pending-response="props.pendingResponse"
-        :pending-confirmation="props.processingState?.phase === MessagePhase.AwaitingConfirmation"
-        @update:message="emit('update:message', $event)"
-        @confirm:message="emit('confirm:message', $event)"
-        @send:message="emit('send:message', $event)"
-      />
-    </template>
+      <template
+        v-for="row in rows"
+        :key="row.key"
+      >
+        <ChatEvent
+          v-if="row.event"
+          :class="{ 'disabled-panel': props.disabled }"
+          :event="row.event"
+          :agents="props.agents"
+          :message-completed="row.message.completed"
+        />
+        <component
+          :is="getMessageTemplate(row.message.templateContent?.component)"
+          v-else-if="row.isTemplate"
+          :class="{
+            'chat-message-template': props.messages.length > 1,
+          }"
+          v-bind="row.isEmbedded ? getMessageAttributes(row.message) : {}"
+          :agents="props.agents"
+          :disabled="props.disabled"
+          :pending-response="props.pendingResponse"
+          :pending-confirmation="isAwaitingConfirmation"
+          :message="row.message"
+          @update:message="emit('update:message', $event)"
+          @send:message="emit('send:message', $event)"
+          @confirm:message="emit('confirm:message', $event)"
+          @stop:message="emit('stop:message')"
+          @collapse="keepScrollingToBottom"
+        />
+        <MessageComponent
+          v-else
+          v-bind="row.isEmbedded ? getMessageAttributes(row.message) : {}"
+          :message="row.message"
+          :disabled="props.disabled"
+          :pending-response="props.pendingResponse"
+          :pending-confirmation="isAwaitingConfirmation"
+          @update:message="emit('update:message', $event)"
+          @confirm:message="emit('confirm:message', $event)"
+          @send:message="emit('send:message', $event)"
+        />
+      </template>
+    </div>
     <MessageComponent
       v-for="(error, i) in systemErrorMessages"
       :key="i"
@@ -346,18 +506,6 @@ onBeforeUnmount(() => {
       :data-testid="`rancher-ai-ui-chat-system-error-message-box-${ i + 1 }`"
       :message="error"
       :disabled="false"
-    />
-    <Processing
-      v-if="!props.activeChatId || !props.disabled"
-      data-test-prefix="message"
-      class="chat-message-processing-label text-label"
-      :class="{
-        /* It avoids pushing the System messages up (Welcome template) */
-        'sticky-bottom': !props.activeChatId || hasUserMessages
-      }"
-      :phase="props.processingState?.phase"
-      :label="props.processingState?.label"
-      @change:phase="keepScrollingToBottom"
     />
     <ScrollButton
       v-if="fastScrollEnabled && !props.disabled"
@@ -377,6 +525,21 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 
+.chat-message-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  // The plan card sticks to the top of the panel, also when its message is scrolled out
+  &.has-planning {
+    display: contents;
+  }
+
+  &.is-splash {
+    margin-top: auto;
+  }
+}
+
 .chat-message-template {
   margin-bottom: 16px;
 }
@@ -385,18 +548,5 @@ onBeforeUnmount(() => {
   position: sticky;
   bottom: 0px;
   margin-left: auto;
-}
-
-.chat-message-processing-label {
-  color: #9fabc6;
-  font-family: "Inter", Arial, sans-serif;
-  font-size: 0.875rem;
-  font-weight: 500;
-  margin: 0;
-  padding-left: 4px;
-
-  &.sticky-bottom {
-    margin-top: auto;
-  }
 }
 </style>

@@ -354,8 +354,6 @@ describe('Multi Agent Messages', () => {
     confirmationRequestMessage.isCompleted();
     confirmationRequestMessage.self().contains('Are you sure you want to proceed with this action?');
 
-    chat.messagesPanel().processingState('Awaiting confirmation').should('be.visible');
-
     confirmationRequestMessage.confirmButton().click();
 
     confirmationRequestMessage.agentSelectionLabel().contains(defaultAgent.displayName);

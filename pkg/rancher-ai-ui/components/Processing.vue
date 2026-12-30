@@ -3,8 +3,7 @@ import debounce from 'lodash/debounce';
 import {
   ref, computed, onMounted,
   onBeforeUnmount,
-  watch,
-  nextTick
+  watch
 } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from '@shell/composables/useI18n';
@@ -17,18 +16,12 @@ const now = ref(Date.now());
 
 let interval: any;
 
-const emit = defineEmits(['change:phase']);
-
 const props = defineProps({
   phases: {
     type:    Array as () => string[],
     default: () => [],
   },
   phase: {
-    type:    String,
-    default: '',
-  },
-  label: {
     type:    String,
     default: '',
   },
@@ -52,15 +45,9 @@ const dots = computed(() => {
 const phase = ref(props.phase);
 const applyPhase = debounce((v) => {
   phase.value = v;
-
-  nextTick(() => emit('change:phase', v));
 }, 200);
 
 const label = computed(() => {
-  if (props.label) {
-    return props.label;
-  }
-
   if (phase.value && phase.value !== IDLE && (!props.phases.length || props.phases.includes(phase.value))) {
     return t(`ai.processing.phase.${ phase.value }`);
   }
