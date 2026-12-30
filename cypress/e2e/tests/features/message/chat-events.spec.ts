@@ -85,6 +85,32 @@ describe('Chat Events', () => {
     chat.messagesPanel().getEvent('e3').icon().should('have.class', 'icon-application');
   });
 
+  it('It should show the full titles when the row has room for them', () => {
+    receiveFromAgent([
+      '<message>',
+      start(agentEvent),
+      end({
+        ...agentEvent,
+        durationMs: 4230
+      }),
+      start(uiToolsEvent),
+      end({
+        ...uiToolsEvent,
+        durationMs: 1200
+      }),
+      '</message>'
+    ]);
+
+    chat.getMessage(2).isCompleted();
+
+    ['e1', 'e3'].forEach((id) => {
+      chat.messagesPanel().getEvent(id).title().should(($title) => {
+        expect($title[0].clientWidth).to.be.greaterThan(0);
+        expect($title[0].scrollWidth).to.be.at.most($title[0].clientWidth);
+      });
+    });
+  });
+
   it('It should expand and collapse the details with the keyboard', () => {
     receiveFromAgent(['<message>', start(agentEvent), end({
       ...agentEvent,

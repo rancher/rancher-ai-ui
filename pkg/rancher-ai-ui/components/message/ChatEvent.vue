@@ -91,7 +91,10 @@ const details = computed(() => [
         aria-hidden="true"
         data-testid="rancher-ai-ui-chat-event-icon"
       />
-      <span class="chat-event-title">{{ title }}</span>
+      <span
+        class="chat-event-title"
+        data-testid="rancher-ai-ui-chat-event-title"
+      >{{ title }}</span>
       <span
         v-if="props.event.tool"
         class="chat-event-tool text-deemphasized"
@@ -144,11 +147,6 @@ const details = computed(() => [
     max-width: 100%;
     color: var(--body-text);
   }
-}
-
-.chat-event-title {
-  flex-shrink: 0;
-  max-width: 50%;
 }
 
 .chat-event-title,
