@@ -75,4 +75,9 @@ function handleCollapse(isCollapsed: boolean) {
   .chat-planning-message {
     display: contents;
   }
+
+  // The opaque strip above the plan card is higher than the gap between the messages: it would cover the event
+  .chat-event + .chat-planning-message .planning-state-container {
+    margin-top: 12px;
+  }
 </style>

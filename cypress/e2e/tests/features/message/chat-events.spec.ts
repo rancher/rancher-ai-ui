@@ -112,6 +112,66 @@ describe('Chat Events', () => {
     });
   });
 
+  it('It should show the whole event row directly above a plan card', () => {
+    const plan = (status: string) => `<plan>${ JSON.stringify({
+      tasks: [
+        {
+          task:           'T1',
+          additionalInfo: '',
+          status,
+          agent:          'rancher'
+        },
+        {
+          task:           'T2',
+          additionalInfo: '',
+          status:         'pending',
+          agent:          'fleet'
+        }
+      ],
+      approval:      false,
+      status:        'in_progress',
+      awaitingInput: false
+    }) }</plan>`;
+    const subtaskEvent = {
+      ...agentEvent,
+      query:     'T1',
+      startedAt: '2026-12-30T09:54:38.957Z'
+    };
+    const subtaskToolEvent = {
+      ...toolEvent,
+      startedAt: '2026-12-30T09:54:39.962Z'
+    };
+    const event = chat.messagesPanel().getEvent('e2');
+
+    receiveFromAgent(['<message>', plan('in_progress'), start(subtaskEvent), start(subtaskToolEvent)]);
+
+    chat.getMessage(2).planning().self().should('be.visible');
+    event.isNotCovered();
+
+    receiveFromAgent([
+      end({
+        ...subtaskToolEvent,
+        durationMs: 830
+      }),
+      '<mcp-response>[{"namespace": "default", "kind": "Pod", "cluster": "local", "name": "nginx", "type": "pod"}]</mcp-response>',
+      'Result of T1.',
+      end({
+        ...subtaskEvent,
+        durationMs: 4230,
+        tokens:     220
+      }),
+      plan('completed'),
+      '</message>'
+    ]);
+
+    chat.getMessage(2).isCompleted();
+    event.isNotCovered();
+
+    event.toggle().click();
+    event.details().should('exist');
+    event.isNotCovered();
+  });
+
   it('It should expand and collapse the details with the keyboard', () => {
     receiveFromAgent(['<message>', start(agentEvent), end({
       ...agentEvent,

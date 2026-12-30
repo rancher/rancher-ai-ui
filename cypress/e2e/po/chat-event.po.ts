@@ -20,4 +20,20 @@ export default class ChatEventPo extends ComponentPo {
   details() {
     return this.self().find('[data-testid="rancher-ai-ui-chat-event-details"]');
   }
+
+  isNotCovered() {
+    return this.self().should(($event) => {
+      const event = $event[0];
+
+      event.scrollIntoView({ block: 'center' });
+
+      const { left, top, bottom } = event.getBoundingClientRect();
+
+      [top + 2, bottom - 2].forEach((y) => {
+        const elementAtPoint = event.ownerDocument.elementFromPoint(left + 10, y);
+
+        expect(event.contains(elementAtPoint), `event is on top at y=${ y }`).to.equal(true);
+      });
+    });
+  }
 }
