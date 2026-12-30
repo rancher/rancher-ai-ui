@@ -667,11 +667,14 @@ export function useChatMessageComposable(
 
     endPendingAuthenticationRequests();
 
-    clearMessageBox();
+    // A prompt never sent is not sent by itself on a later connection
+    const unsentPrompt = opening?.prompt || messageBox.value;
 
-    if (opening?.prompt) {
-      stagePrompt(opening.prompt);
+    if (unsentPrompt) {
+      stagePrompt(unsentPrompt);
     }
+
+    clearMessageBox();
 
     opening = null;
 

@@ -1,10 +1,14 @@
 import { McpAuthenticationResponse } from '../../../../../pkg/rancher-ai-ui/types';
 import HomePagePo from '@rancher/cypress/e2e/po/pages/home.po';
 import ChatPo from '@/cypress/e2e/po/chat.po';
+import { SlidingBadgePo } from '@/cypress/e2e/po/hook.po';
 import { harvesterAgentConfig } from '@/cypress/e2e/blueprints/aiAgentConfigs';
 
 const OAUTH2_CHANNEL_NAME = 'oauth_channel';
 const OAUTH2_SUCCESS_MESSAGE = 'oauth_success';
+
+// Part of the message sent by the "Ask Liz" button of a cluster in the Home page
+const ASK_LIZ_MESSAGE = 'and troubleshoot any problems.';
 
 /**
  * Stubs the OAuth2 popup behavior for testing purposes.
@@ -95,6 +99,8 @@ function stubWebSocketSend() {
 
       wsSpy.as('wsSend');
 
+      (win as any).testOnWebSocket?.(wsInstance);
+
       return wsInstance;
     });
   });
@@ -120,47 +126,100 @@ function stubWebSocketSend() {
  */
 function simulateAgentAwaitingAuthentication(agent: 'current' | 'released' = 'current') {
   cy.window().then((win) => {
-    const ws = (win as any).testWebSocket;
-    const onmessage = ws.onmessage;
-    const send = ws.send;
-    const answers: string[] = [];
+    awaitAuthentication(win, (win as any).testWebSocket, agent);
+  });
+}
 
-    let awaitingAuthentication = false;
-    let heldMessageEnd: MessageEvent | null = null;
+function awaitAuthentication(win: any, ws: any, agent: 'current' | 'released' = 'current') {
+  const onmessage = ws.onmessage;
+  const send = ws.send;
+  const answers: string[] = [];
 
-    (win as any).testAuthenticationAnswers = answers;
+  let awaitingAuthentication = false;
+  let heldMessageEnd: MessageEvent | null = null;
 
-    ws.onmessage = (event: MessageEvent) => {
-      if (typeof event.data === 'string' && event.data.startsWith('<authentication>')) {
-        awaitingAuthentication = true;
-      } else if (agent === 'released' && awaitingAuthentication && event.data === '</message>') {
-        heldMessageEnd = event;
+  win.testAuthenticationAnswers = answers;
+
+  ws.onmessage = (event: MessageEvent) => {
+    if (typeof event.data === 'string' && event.data.startsWith('<authentication>')) {
+      awaitingAuthentication = true;
+    } else if (agent === 'released' && awaitingAuthentication && event.data === '</message>') {
+      heldMessageEnd = event;
+
+      return;
+    }
+
+    return onmessage.call(ws, event);
+  };
+
+  ws.send = (value: string) => {
+    if (value === McpAuthenticationResponse.Cancel || value === McpAuthenticationResponse.Continue) {
+      answers.push(value);
+
+      if (awaitingAuthentication) {
+        awaitingAuthentication = false;
+
+        if (heldMessageEnd && value === McpAuthenticationResponse.Cancel) {
+          onmessage.call(ws, heldMessageEnd);
+          heldMessageEnd = null;
+        }
 
         return;
       }
+    }
 
-      return onmessage.call(ws, event);
-    };
+    return send.call(ws, value);
+  };
+}
 
-    ws.send = (value: string) => {
-      if (value === McpAuthenticationResponse.Cancel || value === McpAuthenticationResponse.Continue) {
-        answers.push(value);
+/**
+ * Simulates, on the next connections, a single agent which needs OAuth2: the agent opens the chat with its request.
+ *
+ * IMPORTANT:
+ *   This function should be called after stubWebSocketSend and before the connection is established.
+ */
+function simulateAgentOpeningWithAuthentication(agentName: string, authentication: string) {
+  cy.window().then((win: any) => {
+    // Registered before the handler of the chat, which may send a message as the connection opens
+    win.testOnWebSocket = (ws: any) => ws.addEventListener('open', () => {
+      awaitAuthentication(win, ws);
 
-        if (awaitingAuthentication) {
-          awaitingAuthentication = false;
+      const onmessage = ws.onmessage;
 
-          if (heldMessageEnd && value === McpAuthenticationResponse.Cancel) {
-            onmessage.call(ws, heldMessageEnd);
-            heldMessageEnd = null;
-          }
-
-          return;
+      ws.onmessage = async(event: MessageEvent) => {
+        if (typeof event.data !== 'string' || !event.data.startsWith('<chat-metadata>')) {
+          return onmessage.call(ws, event);
         }
-      }
 
-      return send.call(ws, value);
-    };
+        const metadata = {
+          ...JSON.parse(event.data.replace(/<\/?chat-metadata>/g, '')),
+          agents: [{
+            name:        agentName,
+            status:      'active',
+            description: 'needs_oauth2'
+          }]
+        };
+
+        for (const data of [`<chat-metadata>${ JSON.stringify(metadata) }</chat-metadata>`, '<message>', authentication, '</message>']) {
+          await onmessage.call(ws, {
+            data,
+            target: ws
+          });
+        }
+      };
+    });
   });
+}
+
+/**
+ * Clicks the "Ask Liz" button of the first cluster in the Home page.
+ */
+function askLizFromPage() {
+  const statusColumn = new HomePagePo().list().resourceTable().sortableTable()
+    .row(0)
+    .column(0);
+
+  new SlidingBadgePo(statusColumn).click();
 }
 
 /**
@@ -206,6 +265,18 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
   const popupUrl = 'https://suse.com';
   const oauth2Response = `<authentication>{"type": "oauth2", "url": "${ popupUrl }", "agent": "${ defaultAgent.name }"}</authentication>`;
+
+  const plan = `<plan>${ JSON.stringify({
+    tasks: [{
+      task:           'add 2 and 3',
+      additionalInfo: '',
+      status:         'in_progress',
+      agent:          defaultAgent.name
+    }],
+    approval:      true,
+    status:        'in_progress',
+    awaitingInput: false
+  }) }</plan>`;
 
   before(() => {
     cy.login();
@@ -489,17 +560,6 @@ describe('Multi Agent OAuth2 Authentication', () => {
       toolName: 'suggestions',
       input:    { suggestion1: suggestion }
     }]) }</ui-tools>`;
-    const plan = `<plan>${ JSON.stringify({
-      tasks: [{
-        task:           'add 2 and 3',
-        additionalInfo: '',
-        status:         'in_progress',
-        agent:          defaultAgent.name
-      }],
-      approval:      true,
-      status:        'in_progress',
-      awaitingInput: false
-    }) }</plan>`;
 
     simulateAgentAwaitingAuthentication();
 
@@ -575,6 +635,110 @@ describe('Multi Agent OAuth2 Authentication', () => {
     responseMessage.containsTextValue('Response to the suggestion.');
     responseMessage.isCompleted();
 
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Cancel]);
+  });
+
+  it('It should show a plan as failed when the authentication fails, and give the next plan its own card', () => {
+    simulateAgentAwaitingAuthentication();
+
+    cy.enqueueLLMResponse({ text: 'Response message.' });
+
+    chat.sendMessage('Request message.');
+
+    chat.getMessage(3).isCompleted();
+
+    receiveFromAgent(['<message>', plan, '</message>']);
+
+    const planning = () => chat.getMessage(4).planning();
+
+    planning().cancelRunningButton().should('be.enabled');
+
+    receiveFromAgent(['<message>', oauth2Response, '</message>']);
+
+    checkLocked();
+
+    receiveFromAgent([
+      '<message>',
+      '<auth-error>{"message": "OAuth2 authentication failed"}</auth-error>',
+      '</message>'
+    ]);
+
+    // The messages 5 and 7 are the responses opened for the request (6) and for the error (8)
+    chat.getMessage(6).isCanceled();
+    chat.getMessage(8).containsTextValue('OAuth2 authentication failed');
+
+    planning().status().should('contain.text', 'Execution failed');
+    planning().cancelRunningButton().should('not.exist');
+
+    receiveFromAgent(['<message>', plan, '</message>']);
+
+    chat.getMessage(9).planning().self().should('exist');
+    chat.getMessage(9).planning().cancelRunningButton().should('be.enabled');
+    planning().self().should('contain.text', 'Execution failed');
+
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', []);
+  });
+
+  it('It should put a message from a Rancher page in the console input when the user signs in', () => {
+    stubOauth2Popup('success');
+    simulateAgentAwaitingAuthentication();
+
+    const authRequestMessage = requestAuthentication();
+
+    cy.window().then((win) => {
+      (win as any).testWsSpy.resetHistory();
+    });
+
+    askLizFromPage();
+
+    checkLocked();
+    chat.getMessage(5).checkNotExists();
+
+    authRequestMessage.confirmButton().click();
+
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Continue]);
+    chat.console().textarea().should('contain.value', ASK_LIZ_MESSAGE);
+
+    receiveFromAgent(['<message>', 'The sum is 5.', '</message>']);
+
+    const responseMessage = chat.getMessage(5);
+
+    responseMessage.containsTextValue('The sum is 5.');
+    responseMessage.isCompleted();
+
+    chat.getMessage(6).checkNotExists();
+    chat.console().textarea().should('contain.value', ASK_LIZ_MESSAGE);
+    cy.window().its('testWsSpy').should('not.be.called');
+  });
+
+  it('It should send a message from a Rancher page once when the authentication request is dismissed', () => {
+    simulateAgentAwaitingAuthentication();
+
+    const authRequestMessage = requestAuthentication();
+
+    cy.window().then((win) => {
+      (win as any).testWsSpy.resetHistory();
+    });
+
+    askLizFromPage();
+
+    checkLocked();
+    chat.getMessage(5).checkNotExists();
+    cy.window().its('testWsSpy').should('not.be.called');
+
+    cy.enqueueLLMResponse({ text: 'Response to the page.' });
+
+    authRequestMessage.cancelButton().click();
+
+    chat.getMessage(5).containsTextValue(ASK_LIZ_MESSAGE);
+
+    const responseMessage = chat.getMessage(6);
+
+    responseMessage.containsTextValue('Response to the page.');
+    responseMessage.isCompleted();
+
+    chat.console().textarea().should('have.value', '');
+    cy.window().its('testWsSpy').should('be.calledOnce');
     cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Cancel]);
   });
 
@@ -821,6 +985,121 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
   after(() => {
     cy.deleteAgentConfig(harvesterAgentConfig);
+    cy.cleanChatHistory();
+    cy.clearLLMResponses();
+  });
+});
+
+describe('Multi Agent OAuth2 Authentication at the chat opening', () => {
+  const chat = new ChatPo();
+
+  const agentName = 'rancher';
+  const authentication = `<authentication>{"type": "oauth2", "url": "https://suse.com", "agent": "${ agentName }"}</authentication>`;
+
+  before(() => {
+    cy.login();
+    cy.cleanChatHistory();
+  });
+
+  beforeEach(() => {
+    cy.login();
+    cy.clearLLMResponses();
+
+    HomePagePo.goTo();
+
+    stubWebSocketSend();
+  });
+
+  function loseConnection() {
+    chat.open();
+    chat.getMessage(1).isCompleted();
+    chat.isReady();
+
+    cy.window().then((win) => {
+      (win as any).testWebSocket.close();
+    });
+
+    chat.isNotReady();
+  }
+
+  // The message 2 is the response closed right after the request
+  function checkRequestIsPending() {
+    const authRequestMessage = chat.getMessage(3);
+
+    authRequestMessage.containsTextValue('The tool you have selected requires authentication');
+
+    chat.messagesPanel().processingState('Awaiting authentication').should('be.visible');
+    chat.console().textarea().should('be.disabled');
+    chat.getMessage(4).checkNotExists();
+
+    cy.window().its('testWsSpy').should('not.be.called');
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', []);
+
+    return authRequestMessage;
+  }
+
+  function checkMessageIsSentOnce(messageId: number, text: string) {
+    chat.getMessage(messageId).containsTextValue(text);
+
+    const responseMessage = chat.getMessage(messageId + 1);
+
+    responseMessage.containsTextValue('Response to the waiting message.');
+    responseMessage.isCompleted();
+
+    chat.console().textarea().should('have.value', '');
+    cy.window().its('testWsSpy').should('be.calledOnce');
+  }
+
+  it('It should send a message from a Rancher page once after the sign-in when the chat is closed', () => {
+    stubOauth2Popup('success');
+    simulateAgentOpeningWithAuthentication(agentName, authentication);
+
+    askLizFromPage();
+
+    const authRequestMessage = checkRequestIsPending();
+
+    cy.enqueueLLMResponse({ text: 'Response to the waiting message.' });
+
+    authRequestMessage.confirmButton().click();
+
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Continue]);
+    cy.window().its('testWsSpy').should('not.be.called');
+
+    // The empty message 4 ends the opening
+    receiveFromAgent(['<message>', '</message>']);
+
+    checkMessageIsSentOnce(5, ASK_LIZ_MESSAGE);
+  });
+
+  ([
+    ['a message from a Rancher page', 'open', askLizFromPage, ASK_LIZ_MESSAGE],
+    ['a message from a Rancher page', 'closed', askLizFromPage, ASK_LIZ_MESSAGE],
+    ['a typed message', 'open', () => chat.sendMessage('Typed message.'), 'Typed message.'],
+  ] as const).forEach(([description, panel, send, text]) => {
+    it(`It should send ${ description } once after a cancel when the connection was lost and the chat is ${ panel }`, () => {
+      loseConnection();
+
+      if (panel === 'closed') {
+        chat.close();
+      }
+
+      simulateAgentOpeningWithAuthentication(agentName, authentication);
+
+      send();
+
+      const authRequestMessage = checkRequestIsPending();
+
+      cy.enqueueLLMResponse({ text: 'Response to the waiting message.' });
+
+      authRequestMessage.cancelButton().click();
+
+      checkMessageIsSentOnce(4, text);
+
+      cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Cancel]);
+    });
+  });
+
+  after(() => {
     cy.cleanChatHistory();
     cy.clearLLMResponses();
   });

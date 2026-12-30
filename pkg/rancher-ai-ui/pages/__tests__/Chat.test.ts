@@ -129,7 +129,7 @@ describe('Chat with an OAuth2 authentication', () => {
 
     close(code = 1006) {
       this.readyState = 3;
-      this.onclose({ code });
+      this.onclose?.({ code });
     }
   }
 
@@ -166,9 +166,20 @@ describe('Chat with an OAuth2 authentication', () => {
     await flushPromises();
   }
 
+  // Opens every socket still connecting, as the browser does
   async function connect() {
-    socket().readyState = FakeWebSocket.OPEN;
-    socket().onopen({ target: socket() });
+    sockets.filter((ws) => ws.readyState === 0).forEach((ws) => {
+      ws.readyState = FakeWebSocket.OPEN;
+      ws.onopen({ target: ws });
+    });
+    await flushPromises();
+  }
+
+  async function loseConnection() {
+    await openPanel();
+    await connect();
+    await receive(metadata([]));
+    socket().close();
     await flushPromises();
   }
 
@@ -315,13 +326,22 @@ describe('Chat with an OAuth2 authentication', () => {
       await connect();
     }],
     ['a message typed after the connection was lost', async() => {
-      await openPanel();
-      await connect();
-      await receive(metadata([]));
-      socket().close();
-      await flushPromises();
+      await loseConnection();
       type('hello');
       await flushPromises();
+      await connect();
+    }],
+    ['a message from a Rancher page after the connection was lost', async() => {
+      await loseConnection();
+      askLiz('hello');
+      await flushPromises();
+      await connect();
+    }],
+    ['a message from a Rancher page after the connection was lost, with the chat closed', async() => {
+      await loseConnection();
+      wrapper.unmount();
+      askLiz('hello');
+      await openPanel();
       await connect();
     }],
   ])('%s', (_case, waitForConnection) => {
@@ -339,6 +359,7 @@ describe('Chat with an OAuth2 authentication', () => {
       await receive(Tag.MessageStart, 'Hi, how can I help?', Tag.MessageEnd);
 
       expect(sent()).toStrictEqual([McpAuthenticationResponse.Continue, 'hello']);
+      expect(input()).toBe('');
       expect(messages().filter((m) => m.role === Role.User).map((m) => m.messageContent)).toStrictEqual(['hello']);
     });
 
@@ -395,6 +416,7 @@ describe('Chat with an OAuth2 authentication', () => {
       await receive(metadata(agents));
 
       expect(sent()).toStrictEqual(['hello']);
+      expect(input()).toBe('');
     });
 
     it('should be put in the console input when the connection is lost before it is sent', async() => {
@@ -416,5 +438,26 @@ describe('Chat with an OAuth2 authentication', () => {
       expect(sent()).toStrictEqual([McpAuthenticationResponse.Continue, 'hello']);
       expect(input()).toBe('bye');
     });
+  });
+
+  it('should put a message from a Rancher page in the console input when the chat can not connect again', async() => {
+    await loseConnection();
+    askLiz('hello');
+    await flushPromises();
+    socket().close();
+    await flushPromises();
+
+    expect(sent()).toStrictEqual([]);
+    expect(input()).toBe('hello');
+  });
+
+  it('should open one connection for a message from a Rancher page with the chat closed', async() => {
+    await loseConnection();
+    wrapper.unmount();
+    askLiz('hello');
+    await openPanel();
+    await connect();
+
+    expect(sockets.filter((ws) => ws.readyState === FakeWebSocket.OPEN)).toStrictEqual([socket()]);
   });
 });

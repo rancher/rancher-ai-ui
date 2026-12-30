@@ -74,6 +74,7 @@ describe('useChatMessageComposable', () => {
         'auth/principalId':                 jest.fn(),
         'i18n/t':                           jest.fn(),
         'rancher-ai-ui/chat/messages':      jest.fn(() => ({})),
+        'rancher-ai-ui/chat/messageBox':    jest.fn(() => undefined),
         'rancher-ai-ui/chat/planningState': jest.fn(() => null),
       },
       commit:   jest.fn(),

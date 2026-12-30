@@ -340,23 +340,26 @@ async function ensureReconnectionAndLoadChat(chatId: string | null) {
 }
 
 function ensureConnectionAndSendMessage(data: string | Message) {
+  const isFromHook = (data as Message)?.source === MessageInternalSource.MessageBox;
+
   if (!ws.value || ws.value.readyState !== WebSocket.OPEN) {
     setPhase(ConnectionPhase.Reconnecting);
 
-    const unwatch = watch(
-      () => ws.value,
-      (newWs) => {
-        if (newWs && newWs.readyState === WebSocket.OPEN) {
-          sendMessage(data, ws.value);
-          unwatch();
+    // The message box is sent by onopen
+    if (!isFromHook) {
+      const unwatch = watch(
+        () => ws.value,
+        (newWs) => {
+          if (newWs && newWs.readyState === WebSocket.OPEN) {
+            sendMessage(data, ws.value);
+            unwatch();
+          }
         }
-      }
-    );
+      );
+    }
 
     connect(chatMetadata.value.chatId);
   } else {
-    const isFromHook = (data as Message)?.source === MessageInternalSource.MessageBox;
-
     const isResumingAgent = processingState.value?.phase === MessagePhase.ResumingAgent;
 
     if (!!pendingResponse.value || isResumingAgent || !!pendingPlanningTask.value || (isFromHook && pendingPlanning.value)) {

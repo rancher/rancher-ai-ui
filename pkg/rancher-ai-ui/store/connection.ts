@@ -11,6 +11,7 @@ import { isManualDisconnect, MANUAL_DISCONNECT } from '../utils/ws';
 
 interface State {
   ws: WebSocket | null;
+  opening: WebSocket | null;
   phase: ConnectionPhase;
   error: ConnectionError | null;
 }
@@ -27,8 +28,20 @@ const mutations = {
       return;
     }
     state.ws = ws;
+    state.opening = null;
 
     state.phase = ConnectionPhase.Idle;
+  },
+  setOpening(state: State, ws: WebSocket) {
+    // Only the last requested connection is used: drop the one still opening
+    if (state.opening) {
+      state.opening.onopen = null;
+      state.opening.onmessage = null;
+      state.opening.onclose = null;
+      state.opening.onerror = null;
+      state.opening.close();
+    }
+    state.opening = ws;
   },
   setPhase(state: State, phase: ConnectionPhase) {
     state.phase = phase;
@@ -63,6 +76,8 @@ const actions = {
     try {
       const ws = new WebSocket(url);
 
+      commit('setOpening', ws);
+
       ws.onopen = (e) => {
         commit('open', ws);
         if (onopen) {
@@ -81,6 +96,9 @@ const actions = {
         }
 
         state.ws = null;
+        if (state.opening === ws) {
+          state.opening = null;
+        }
       };
       ws.onerror = (e) => {
         error('WebSocket error: ', e);
@@ -107,9 +125,10 @@ const factory = (): CoreStoreSpecifics => {
   return {
     state: (): State => {
       return {
-        ws:    null,
-        phase: ConnectionPhase.Idle,
-        error: null
+        ws:      null,
+        opening: null,
+        phase:   ConnectionPhase.Idle,
+        error:   null
       };
     },
     getters:   { ...getters },
