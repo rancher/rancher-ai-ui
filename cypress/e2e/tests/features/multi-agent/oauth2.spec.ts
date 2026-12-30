@@ -139,14 +139,19 @@ function awaitAuthentication(win: any, ws: any, agent: 'current' | 'released' = 
   let heldMessageEnd: MessageEvent | null = null;
 
   win.testAuthenticationAnswers = answers;
+  win.testAuthenticationMessageEnded = false;
 
   ws.onmessage = (event: MessageEvent) => {
     if (typeof event.data === 'string' && event.data.startsWith('<authentication>')) {
       awaitingAuthentication = true;
-    } else if (agent === 'released' && awaitingAuthentication && event.data === '</message>') {
-      heldMessageEnd = event;
+    } else if (awaitingAuthentication && event.data === '</message>') {
+      win.testAuthenticationMessageEnded = true;
 
-      return;
+      if (agent === 'released') {
+        heldMessageEnd = event;
+
+        return;
+      }
     }
 
     return onmessage.call(ws, event);
@@ -506,6 +511,9 @@ describe('Multi Agent OAuth2 Authentication', () => {
     const authRequestMessage = chat.getMessage(4);
 
     authRequestMessage.containsTextValue('The tool you have selected requires authentication');
+
+    // The agent sends nothing between the request and the end of its message: the frames delivered by a test come after it
+    cy.window().its('testAuthenticationMessageEnded').should('equal', true);
 
     return authRequestMessage;
   }
