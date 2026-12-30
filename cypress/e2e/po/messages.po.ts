@@ -104,6 +104,17 @@ export default class MessagesPo extends ComponentPo {
   }
 
   /**
+   * The suggestion with the given text. The index is not enough: every message can have its own suggestions.
+   */
+  getSuggestion(value: string) {
+    return this.self().contains('[data-testid^="rancher-ai-ui-chat-message-list-options-"]', value);
+  }
+
+  selectSuggestion(value: string) {
+    this.getSuggestion(value).find('.button-group-label').click();
+  }
+
+  /**
    * Asserts that every element is entirely above the next one.
    */
   areInOrder(...elements: (() => Cypress.Chainable<any>)[]) {

@@ -374,23 +374,26 @@ describe('Messages.vue - order of arrival', () => {
     expect(texts.join('').replace(/\s/g, '')).toBe(expected.filter((row) => !/^S\d$/.test(row)).join('').replace(/\s/g, ''));
   });
 
-  it('should show the resources and UI tools of an answer once, with its last text', async() => {
+  it('should show the resources, UI tools and links of an answer once, with its last text', async() => {
     const extras = () => ({
       tools:     wrapper.findAll('.ui-tool').length,
-      resources: wrapper.findAll('.resources').length
+      resources: wrapper.findAll('.resources').length,
+      links:     wrapper.findAll('.chat-msg-source-tag').length
     });
 
     const resource = '<mcp-response>[{"namespace": "default", "kind": "Pod", "cluster": "local", "name": "nginx", "type": "pod"}]</mcp-response>';
 
-    await play(`U> Q +tools ; <message> ; S1 agent rancher ; ${ resource } ; "First." ; AUTH fleet ; U> confirmed ; "Last." ; S3 ui-tools ; UIT ; E3 1 320 ; </message>`);
+    await play(`U> Q +tools ; <message> ; S1 agent rancher ; ${ resource } ; <mcp-doclink>https://www.rancher.com/why-rancher</mcp-doclink> ; "First." ; AUTH fleet ; U> confirmed ; "Last." ; S3 ui-tools ; UIT ; E3 1 320 ; </message>`);
 
     expect(rows()).toStrictEqual(['user: Q', 'S1', 'First.', 'sign-in', 'Last.', 'S3']);
     expect(extras()).toStrictEqual({
       tools:     1,
-      resources: 1
+      resources: 1,
+      links:     1
     });
     expect(answer('Last.').find('.ui-tool').exists()).toBe(true);
     expect(answer('Last.').find('.resources').exists()).toBe(true);
+    expect(answer('Last.').find('.chat-msg-source-tag').exists()).toBe(true);
   });
 
   it('should show the retry options of a failed plan', async() => {

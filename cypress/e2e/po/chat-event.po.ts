@@ -33,6 +33,10 @@ export default class ChatEventPo extends ComponentPo {
     return this.self().find('[data-testid="rancher-ai-ui-chat-event-details"]');
   }
 
+  startedAt() {
+    return this.details().find('[data-testid="rancher-ai-ui-chat-event-startedAt"]');
+  }
+
   isNotCovered() {
     return this.self().should(($event) => {
       const event = $event[0];

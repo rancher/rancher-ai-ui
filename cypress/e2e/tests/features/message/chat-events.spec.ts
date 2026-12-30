@@ -20,13 +20,13 @@ function receiveFromAgent(chunks: string[]) {
 /**
  * Send a request that never reaches the agent: only the simulated frames answer it
  */
-function sendSimulatedRequest(chat: ChatPo, request = 'List the pods') {
+function sendSimulatedRequest(chat: ChatPo, request = 'List the pods', messageId = 2) {
   cy.window().then((win) => {
     cy.stub(getSocket(win), 'send').as('wsSend');
   });
 
   chat.sendMessage(request);
-  chat.getMessage(2).containsTextValue(request);
+  chat.getMessage(messageId).containsTextValue(request);
 }
 
 /**
@@ -187,6 +187,10 @@ describe('Chat Events', () => {
     chat.getMessage(2).planning().self().should('be.visible');
     event.isNotCovered();
 
+    // The details stay open when the event ends and when the plan card is updated
+    event.toggle().click({ scrollBehavior: 'center' });
+    event.details().should('exist');
+
     receiveFromAgent([
       end({
         ...subtaskToolEvent,
@@ -204,6 +208,7 @@ describe('Chat Events', () => {
     ]);
 
     chat.getMessage(2).isCompleted();
+    event.details().should('exist');
     event.isNotCovered();
 
     // The plan card is sticky: compare the places with the panel scrolled to the top
@@ -214,10 +219,6 @@ describe('Chat Events', () => {
       () => event.self(),
       () => chat.messagesPanel().getText('Result of T1.')
     );
-
-    event.toggle().click();
-    event.details().should('exist');
-    event.isNotCovered();
   });
 
   it('It should expand and collapse the details with the keyboard', () => {
@@ -235,6 +236,7 @@ describe('Chat Events', () => {
     event.toggle().focus().type('{enter}');
     event.toggle().should('have.attr', 'aria-expanded', 'true');
     event.details().should('contain', 'List the pods').and('contain', '220');
+    event.startedAt().should('contain', new Date(agentEvent.startedAt).toLocaleTimeString());
 
     event.toggle().focus().type('{enter}');
     event.toggle().should('have.attr', 'aria-expanded', 'false');
@@ -296,7 +298,7 @@ describe('Chat Events', () => {
     event.details().should('exist');
   });
 
-  it('It should show the resources once, with the answer, and the UI tools selection below the answer', () => {
+  it('It should show the resources, UI tools and links once, with the answer, and the UI tools selection below the answer', () => {
     receiveFromAgent([
       '<message>',
       start(agentEvent),
@@ -307,8 +309,18 @@ describe('Chat Events', () => {
         durationMs: 830
       }),
       mcpResponse,
+      '<mcp-doclink>https://www.rancher.com/why-rancher</mcp-doclink>',
       'There is one pod.',
       start(uiToolsEvent),
+      `<ui-tools>${ JSON.stringify([{
+        toolName: 'show-yaml',
+        input:    {
+          yaml:              'kind: Pod',
+          resourceKind:      'Pod',
+          resourceNamespace: 'default',
+          resourceName:      'nginx'
+        }
+      }]) }</ui-tools>`,
       end({
         ...uiToolsEvent,
         durationMs: 1200
@@ -318,6 +330,8 @@ describe('Chat Events', () => {
 
     chat.getMessage(2).isCompleted();
     chat.getMessage(2).resourceButton({ name: 'nginx' }).should('have.length', 1);
+    chat.getMessage(2).sourceLink(0).should('have.length', 1).and('contain.text', 'Why Rancher');
+    chat.getMessage(2).tool().showYaml('Pod', 'default', 'nginx').should('have.length', 1);
 
     chat.messagesPanel().areInOrder(
       () => chat.messagesPanel().getEvent('e1').self(),
@@ -325,6 +339,16 @@ describe('Chat Events', () => {
       () => chat.messagesPanel().getEvent('e2').self(),
       () => chat.messagesPanel().getText('There is one pod.'),
       () => chat.getMessage(2).resourceButton({ name: 'nginx' }),
+      () => chat.messagesPanel().getEvent('e3').self()
+    );
+    chat.messagesPanel().areInOrder(
+      () => chat.messagesPanel().getText('There is one pod.'),
+      () => chat.getMessage(2).tool().showYaml('Pod', 'default', 'nginx'),
+      () => chat.messagesPanel().getEvent('e3').self()
+    );
+    chat.messagesPanel().areInOrder(
+      () => chat.messagesPanel().getText('There is one pod.'),
+      () => chat.getMessage(2).sourceLink(0),
       () => chat.messagesPanel().getEvent('e3').self()
     );
   });
@@ -413,6 +437,89 @@ describe('Chat Events', () => {
       () => chat.messagesPanel().getText('There is one pod.'),
       () => chat.getMessage(5).self(),
       () => chat.messagesPanel().getEvent('e3').self()
+    );
+  });
+
+  it('It should show that the user stopped the request below its events, which are no longer running', () => {
+    sendSimulatedRequest(chat);
+    receiveFromAgent(['<message>', start(agentEvent), start(toolEvent)]);
+    chat.messagesPanel().getEvent('e2').running().should('exist');
+
+    chat.console().stopMessage();
+    cy.get('@wsSend').should('have.been.calledWithMatch', '"stop"');
+
+    receiveFromAgent(['<stop-message>{"reason": "message-manual-stop"}</stop-message>', '</message>']);
+
+    chat.getMessage(3).isCompleted();
+    chat.getMessage(4).containsTextValue('You stopped the previous response.');
+
+    ['e1', 'e2'].forEach((id) => {
+      chat.messagesPanel().getEvent(id).running().should('not.exist');
+      chat.messagesPanel().getEvent(id).duration().should('not.exist');
+    });
+
+    chat.messagesPanel().areInOrder(
+      () => chat.messagesPanel().getEvent('e1').self(),
+      () => chat.messagesPanel().getEvent('e2').self(),
+      () => chat.getMessage(4).self()
+    );
+  });
+
+  it('It should show a question sent while a request runs below the events of that request and above its own', () => {
+    const suggestion = 'Show the logs of nginx';
+    const nextEvent = {
+      ...agentEvent,
+      id:        'e3',
+      query:     undefined,
+      startedAt: '2026-12-30T09:54:45.120Z'
+    };
+
+    receiveFromAgent([
+      '<message>',
+      'There is one pod.',
+      `<ui-tools>${ JSON.stringify([{
+        toolName: 'suggestions',
+        input:    { suggestion1: suggestion }
+      }]) }</ui-tools>`,
+      '</message>'
+    ]);
+    chat.getMessage(2).isCompleted();
+
+    sendSimulatedRequest(chat, 'List the pods', 3);
+    receiveFromAgent(['<message>', start(agentEvent), start(toolEvent)]);
+    chat.messagesPanel().getEvent('e2').running().should('exist');
+
+    // The console sends nothing while a request runs, but the suggestions of an earlier answer do
+    chat.messagesPanel().selectSuggestion(suggestion);
+    cy.get('@wsSend').should('have.been.calledWithMatch', suggestion);
+    chat.getMessage(5).containsTextValue(suggestion);
+
+    receiveFromAgent([
+      '<stop-message>{"reason": "new-request"}</stop-message>',
+      '</message>',
+      '<message>',
+      start(nextEvent),
+      'Hello.',
+      end({
+        ...nextEvent,
+        durationMs: 6,
+        tokens:     110
+      }),
+      '</message>'
+    ]);
+
+    chat.getMessage(6).isCompleted();
+
+    ['e1', 'e2'].forEach((id) => {
+      chat.messagesPanel().getEvent(id).running().should('not.exist');
+    });
+
+    chat.messagesPanel().areInOrder(
+      () => chat.messagesPanel().getEvent('e1').self(),
+      () => chat.messagesPanel().getEvent('e2').self(),
+      () => chat.getMessage(5).self(),
+      () => chat.messagesPanel().getEvent('e3').self(),
+      () => chat.messagesPanel().getText('Hello.')
     );
   });
 

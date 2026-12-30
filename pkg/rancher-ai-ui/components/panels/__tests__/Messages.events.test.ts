@@ -320,6 +320,8 @@ describe('Messages.vue - chat events', () => {
 
   it('should keep the chat scrolled to the bottom when an event starts below the text', async() => {
     await receive('<message>', 'Hello', '</message>', '<message>', 'There is one pod.');
+    // The chat scrolls to the bottom once after it was opened, in the next frame
+    await new Promise(requestAnimationFrame);
 
     const panel = wrapper.find('[data-testid="rancher-ai-ui-chat-messages"]').element;
 
