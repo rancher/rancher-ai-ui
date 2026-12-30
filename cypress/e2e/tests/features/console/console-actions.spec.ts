@@ -99,6 +99,8 @@ describe('Console Actions', () => {
     cy.enqueueLLMResponse(longResponsePayload);
 
     chat.console().textarea().type('User request');
+    chat.console().sendButton().find('.icon-play').should('exist');
+    chat.console().sendButton().find('.icon-send').should('not.exist');
     chat.console().sendButton().click();
 
     const userMessage = chat.getMessage(2);
