@@ -221,8 +221,7 @@ const {
 function formatMessage(m: Message): FormattedMessage {
   return {
     ...m,
-    formattedMessageContent:  m.role === Role.Assistant || !!m.summaryContent ? formatMessageContent(m.messageContent || '') : m.messageContent,
-    formattedThinkingContent: m.role === Role.Assistant ? formatMessageContent(m.thinkingContent || '') : '',
+    formattedMessageContent: m.role === Role.Assistant || !!m.summaryContent ? formatMessageContent(m.messageContent || '') : m.messageContent,
   };
 }
 
@@ -231,14 +230,13 @@ function formatMessage(m: Message): FormattedMessage {
  * Messages from the history have no timeline: the template comes first and all the text is one bubble.
  */
 function getMessageRows(message: Message): MessageRow[] {
-  const { messageContent = '', thinkingContent = '', timeline = [] } = message;
+  const { messageContent = '', timeline = [] } = message;
   const isPlanning = message.templateContent?.component === MessageTemplateComponent.Planning;
 
   const rows: MessageRow[] = [];
   const bubbles: FormattedMessage[] = [];
 
   let textStart = 0;
-  let thinkingStart = 0;
   let bubbleKey = 'bubble';
 
   const addTemplate = () => rows.push({
@@ -254,22 +252,17 @@ function getMessageRows(message: Message): MessageRow[] {
     }
 
     const text = messageContent.slice(textStart, end?.textOffset);
-    const thinking = thinkingContent.slice(thinkingStart, end?.thinkingOffset);
 
-    if (!force && !confirmation && !text.trim() && !thinking.trim()) {
+    if (!force && !confirmation && !text.trim()) {
       return;
     }
 
     const bubble = formatMessage({
       ...message,
-      messageContent:  text,
-      thinkingContent: thinking,
+      messageContent: text,
       confirmation,
       // Only the last text is still being written
-      ...(end ? {
-        thinking:  false,
-        completed: true
-      } : {})
+      ...(end ? { completed: true } : {})
     });
 
     bubbles.push(bubble);
@@ -294,7 +287,6 @@ function getMessageRows(message: Message): MessageRow[] {
     });
 
     textStart = item.textOffset;
-    thinkingStart = item.thinkingOffset;
     bubbleKey = `bubble-${ index }`;
 
     if (item.event) {
@@ -322,12 +314,11 @@ function getMessageRows(message: Message): MessageRow[] {
 
   addBubble({ confirmation: hasTimelineConfirmation ? undefined : message.confirmation });
 
-  // The plan card alone: show that the answer is on its way, or what belongs to an answer without text
-  if (isPlanning && !bubbles.length) {
-    const isWaiting = !message.completed && !isAwaitingConfirmation.value;
+  // An answer without text still shows what belongs to it. Outside a plan, only at its end: the text can still come.
+  if (!bubbles.length && (isPlanning || (message.completed && message.role === Role.Assistant))) {
     const hasExtras = message.tools?.length || message.relatedResourcesActions?.length || message.sourceLinks?.length;
 
-    if (isWaiting || hasExtras) {
+    if (hasExtras) {
       addBubble({ force: true });
     }
   }

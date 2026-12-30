@@ -279,8 +279,7 @@ describe('Messages.vue - chat events', () => {
       })
     );
 
-    // The bubble shows that the answer is on its way
-    expect(order()).toStrictEqual(['planning', 'e1', 'bubble']);
+    expect(order()).toStrictEqual(['planning', 'e1']);
   });
 
   it.each([

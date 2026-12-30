@@ -134,10 +134,6 @@ ai:
           dismiss: Canceled
       noPermission:
         info: 'You do not have permission to access the Rancher AI Assistant. Please contact your administrator or refer to our <docsUrl>documentation</docsUrl>'
-    assistant:
-      thinking:
-        completed: Completed
-        inProgress: Thinking
     source:
       label: SOURCE
     relatedResourcesActions:
@@ -156,9 +152,6 @@ ai:
         copy: Copy to Clipboard
         resend: Resend Message
         editBeforeResend: Edit Prompt
-        showThinking: Show Thinking
-        hideThinking: Hide Thinking
-      hideThinking: Hide Thinking
       showCompleteMessage: See More
       hideCompleteMessage: See Less
     template:
@@ -318,15 +311,16 @@ ai:
     confirmed: Confirmed
     canceled: Canceled
   chatEvent:
+    thinking: Thinking
     uiTools: UI tools selection
     running: Running
     query: Request
+    thoughts: Thoughts
     startedAt: Started at
     tokens: Tokens
   processing:
     phase:
       idle: ''
-      thinking: 'Thinking'
       connecting: 'Connecting'
       reconnecting: 'Reconnecting'
       connected: 'Connected'

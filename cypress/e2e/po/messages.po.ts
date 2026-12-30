@@ -1,6 +1,6 @@
 import ComponentPo from '@rancher/cypress/e2e/po/components/component.po';
 import { MessagePo, ErrorMessagePo } from '@/cypress/e2e/po/message.po';
-import ChatEventPo from '@/cypress/e2e/po/chat-event.po';
+import ChatEventPo, { ThinkingEventPo } from '@/cypress/e2e/po/chat-event.po';
 
 export default class MessagesPo extends ComponentPo {
   constructor() {
@@ -94,6 +94,29 @@ export default class MessagesPo extends ComponentPo {
 
   getEvent(id: string) {
     return new ChatEventPo(id);
+  }
+
+  getThinkingEvents() {
+    return this.self().find('[data-testid^="rancher-ai-ui-chat-event-thinking-"]');
+  }
+
+  getThinkingEvent(index = 0) {
+    return new ThinkingEventPo(index);
+  }
+
+  /**
+   * Asserts that no message shows anything of the thinking phase: no label, no button, no tags and none of the given thoughts.
+   */
+  haveNoThinking(...thoughts: string[]) {
+    return this.self().should(($panel) => {
+      const messages = $panel.find('.chat-message');
+
+      expect(messages.find('.icon-thinking-process').length, 'thinking buttons in the messages').to.equal(0);
+
+      ['Thinking', '<think', '</think', ...thoughts].forEach((value) => {
+        expect(messages.text()).to.not.contain(value);
+      });
+    });
   }
 
   /**

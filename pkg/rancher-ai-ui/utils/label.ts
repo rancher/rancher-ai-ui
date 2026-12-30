@@ -28,15 +28,11 @@ export function toLinkLabel(url: string): string {
  * Used by both per-message copy and the global shortcut.
  */
 export function extractMessageText(message: FormattedMessage): string {
-  if (!message.summaryContent && !message.messageContent && !message.thinkingContent && !message.formattedMessageContent) {
+  if (!message.summaryContent && !message.messageContent && !message.formattedMessageContent) {
     return '';
   }
 
   let text = '';
-
-  if (message.showThinking && message.thinkingContent) {
-    text += `${ message.thinkingContent }\n`;
-  }
 
   if (message.summaryContent) {
     text += message.summaryContent;

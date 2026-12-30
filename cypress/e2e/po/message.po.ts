@@ -84,12 +84,8 @@ class RawMessagePo extends ComponentPo {
     });
   }
 
-  thinkingLabel() {
-    return this.self().get('[data-testid="rancher-ai-ui-chat-message-thinking-label"]');
-  }
-
-  thinkingButton() {
-    return new BubbleButtonPo('icon-thinking-process', this.self());
+  bubbles() {
+    return this.self().find('.chat-msg-bubble');
   }
 
   copyButton() {

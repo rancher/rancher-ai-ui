@@ -114,15 +114,30 @@ describe('Messages', () => {
 
     const resultMessage = chat.getMessage(3);
 
-    resultMessage.thinkingLabel().should('exist');
-
-    resultMessage.thinkingButton().click();
-
-    resultMessage.containsText('Thinking about the response');
-
     resultMessage.isCompleted();
 
     resultMessage.containsText('Here is the information you requested.');
+    resultMessage.bubbles().should('have.length', 1);
+
+    const thinkingEvent = chat.messagesPanel().getThinkingEvent();
+
+    chat.messagesPanel().getThinkingEvents().should('have.length', 1);
+    thinkingEvent.icon().should('have.class', 'icon-thinking-process');
+    thinkingEvent.title().should('have.text', 'Thinking');
+    thinkingEvent.running().should('not.exist');
+    thinkingEvent.duration().should('exist');
+    thinkingEvent.isNotCovered();
+
+    thinkingEvent.toggle().click();
+    thinkingEvent.thoughts().should('contain.text', 'Thinking about the response').and('contain.text', 'long thinking phase');
+    thinkingEvent.startedAt().should('exist');
+
+    chat.messagesPanel().haveNoThinking('about the response', 'very very');
+    chat.messagesPanel().areInOrder(
+      () => userMessage.self(),
+      () => thinkingEvent.self(),
+      () => chat.messagesPanel().getText('Here is the information you requested.')
+    );
   });
 
   it('Show list of resources', () => {
@@ -520,20 +535,22 @@ describe('Messages', () => {
     userMessage.resendButton().self().should('not.exist');
 
     const resultMessage = chat.getMessage(3);
+    const thinkingEvent = chat.messagesPanel().getThinkingEvent();
 
-    resultMessage.self().should('exist');
+    thinkingEvent.self().should('exist');
 
     chat.console().stopButton().click();
 
     resultMessage.isCompleted();
 
     resultMessage.self().should('not.contain.text', 'your response');
+    resultMessage.bubbles().should('not.exist');
 
-    resultMessage.thinkingButton().click();
+    thinkingEvent.running().should('not.exist');
+    thinkingEvent.duration().should('not.exist');
 
-    resultMessage.self().should('contain.text', 'very');
-    resultMessage.self().should('not.contain.text', 'long thinking');
-    resultMessage.self().should('not.contain.text', 'your response');
+    thinkingEvent.toggle().click();
+    thinkingEvent.thoughts().should('contain.text', 'very').and('not.contain.text', 'long thinking');
   });
 
   it('Stop message during send content phase', () => {

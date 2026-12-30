@@ -37,6 +37,39 @@ export default class ChatEventPo extends ComponentPo {
     return this.details().find('[data-testid="rancher-ai-ui-chat-event-startedAt"]');
   }
 
+  thoughts() {
+    return this.details().find('[data-testid="rancher-ai-ui-chat-event-thoughts"]');
+  }
+
+  /**
+   * Asserts that all the thoughts can be read: not cut at the sides, and not covered from the first line to the last one.
+   */
+  thoughtsAreReadable() {
+    return this.thoughts().should(($thoughts) => {
+      const thoughts = $thoughts[0];
+      const panel = thoughts.closest('[data-testid="rancher-ai-ui-chat-messages"]')!;
+
+      expect(thoughts.scrollWidth, 'width of the thoughts').to.be.at.most(thoughts.clientWidth);
+      expect(thoughts.scrollHeight, 'height of the thoughts').to.be.at.most(thoughts.clientHeight);
+      expect(thoughts.getBoundingClientRect().right, 'right side of the thoughts').to.be.at.most(panel.getBoundingClientRect().right);
+
+      [0, 0.5, 1].forEach((part) => {
+        const lineTop = () => {
+          const { top, height } = thoughts.getBoundingClientRect();
+
+          return top + 4 + (height - 8) * part;
+        };
+
+        // Close to the bottom of the panel: a sticky plan card stays at the top
+        panel.scrollTop += lineTop() - panel.getBoundingClientRect().bottom + 20;
+
+        const elementAtPoint = thoughts.ownerDocument.elementFromPoint(thoughts.getBoundingClientRect().left + 4, lineTop());
+
+        expect(thoughts.contains(elementAtPoint), `thoughts are on top at ${ part * 100 }%`).to.equal(true);
+      });
+    });
+  }
+
   isNotCovered() {
     return this.self().should(($event) => {
       const event = $event[0];
@@ -52,5 +85,15 @@ export default class ChatEventPo extends ComponentPo {
         expect(event.contains(elementAtPoint), `event is on top at y=${ y }`).to.equal(true);
       });
     });
+  }
+}
+
+/**
+ * The Events of the thinking phases, by their order in the chat. The UI makes their ids.
+ */
+export class ThinkingEventPo extends ChatEventPo {
+  constructor(index: number) {
+    super('');
+    this.self = () => cy.get('[data-testid^="rancher-ai-ui-chat-event-thinking-"]').eq(index);
   }
 }

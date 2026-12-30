@@ -202,55 +202,6 @@ describe('useChatMessageComposable', () => {
     });
   });
 
-  describe('Message with thinking content', () => {
-    it('should handle message with thinking content', async() => {
-      mockStore.dispatch.mockClear();
-
-      mockComponent = mount(createTestComponent());
-      const { addMessage } = mockComponent.vm;
-
-      const messageWithThinking = {
-        role:            Role.Assistant,
-        messageContent:  'I can help you',
-        thinkingContent: 'The user is asking for help with clusters'
-      };
-
-      await addMessage(messageWithThinking);
-
-      expect(mockStore.dispatch).toHaveBeenCalledWith(
-        'rancher-ai-ui/chat/addMessage',
-        expect.objectContaining({
-          chatId:  'chat-1',
-          message: expect.objectContaining({ thinkingContent: 'The user is asking for help with clusters' })
-        })
-      );
-    });
-
-    it('should handle message with showThinking flag', async() => {
-      mockStore.dispatch.mockClear();
-
-      mockComponent = mount(createTestComponent());
-      const { addMessage } = mockComponent.vm;
-
-      const messageWithShowThinking = {
-        role:            Role.Assistant,
-        messageContent:  'Here is the answer',
-        thinkingContent: 'Internal reasoning...',
-        showThinking:    true
-      };
-
-      await addMessage(messageWithShowThinking);
-
-      expect(mockStore.dispatch).toHaveBeenCalledWith(
-        'rancher-ai-ui/chat/addMessage',
-        expect.objectContaining({
-          chatId:  'chat-1',
-          message: expect.objectContaining({ showThinking: true })
-        })
-      );
-    });
-  });
-
   describe('Processing state management', () => {
     it('should return processingState with idle phase initially', () => {
       mockStore.getters['rancher-ai-ui/chat/processingState'] = jest.fn(() => ({ phase: 'idle' }));
@@ -599,8 +550,6 @@ describe('useChatMessageComposable', () => {
       mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => ({
         id:              'msg-1',
         messageContent:  '',
-        thinkingContent: '',
-        thinking:        false,
         completed:       false
       }));
 
@@ -1189,8 +1138,6 @@ describe('useChatMessageComposable', () => {
       mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => ({
         id:              'msg-1',
         messageContent:  '',
-        thinkingContent: '',
-        thinking:        false,
         completed:       false
       }));
       mockStore.commit.mockClear();
@@ -1218,7 +1165,7 @@ describe('useChatMessageComposable', () => {
       );
     });
 
-    it('Tag.ThinkingStart - should set thinking phase and flag', async() => {
+    it('Tag.ThinkingStart - should set thinking phase', async() => {
       mockComponent = mount(createTestComponent());
       const { onmessage } = mockComponent.vm;
 
@@ -1431,41 +1378,6 @@ describe('useChatMessageComposable', () => {
       );
     });
 
-    it('Should capture thinking content in message and set thinking flag', async() => {
-      mockStore.getters['rancher-ai-ui/chat/metadata'] = {
-        chatId: 'chat-1',
-        agents: []
-      };
-
-      const messageState = {
-        id:              'msg-1',
-        messageContent:  '',
-        thinkingContent: '',
-        thinking:        false,
-        completed:       false
-      };
-
-      mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => messageState);
-      mockStore.commit.mockClear();
-
-      mockComponent = mount(createTestComponent());
-      const { onmessage } = mockComponent.vm;
-
-      // Setup: trigger message start and thinking start
-      await onmessage({ data: '<message>' } as MessageEvent);
-      await onmessage({ data: '<think>' } as MessageEvent);
-
-      mockStore.commit.mockClear();
-
-      const thinkingContentEvent = { data: 'Internal reasoning about the problem' } as MessageEvent;
-
-      await onmessage(thinkingContentEvent);
-
-      // VERIFY: thinking content is captured in message state
-      // The message state should have been updated with thinking content
-      expect(messageState.thinking).toBe(true);
-    });
-
     it('Should handle empty content gracefully without throwing errors', async() => {
       mockStore.getters['rancher-ai-ui/chat/metadata'] = {
         chatId: 'chat-1',
@@ -1475,8 +1387,6 @@ describe('useChatMessageComposable', () => {
       const messageState = {
         id:              'msg-1',
         messageContent:  'existing content',
-        thinkingContent: '',
-        thinking:        false,
         completed:       false
       };
 
@@ -1526,8 +1436,6 @@ describe('useChatMessageComposable', () => {
       const messageState = {
         id:              'msg-1',
         messageContent:  '',
-        thinkingContent: '',
-        thinking:        false,
         completed:       false,
         stopType:        null
       };
@@ -1643,7 +1551,6 @@ describe('useChatMessageComposable', () => {
       mockStore.getters['rancher-ai-ui/chat/message'] = jest.fn(() => ({
         id:             'msg-1',
         messageContent: '',
-        thinking:       false,
         completed:      false
       }));
       mockFetch.mockReset();
@@ -1754,8 +1661,6 @@ describe('useChatMessageComposable', () => {
       const messageState = {
         id:               'msg-1',
         messageContent:   '',
-        thinkingContent:  '',
-        thinking:         false,
         completed:        false,
         tools:            [],
         templateContent:  undefined,
@@ -2114,8 +2019,6 @@ describe('useChatMessageComposable', () => {
         id:              'msg-1',
         role:            Role.Assistant,
         messageContent:  '',
-        thinkingContent: '',
-        thinking:        false,
         completed:       false
       };
       messages = { 'msg-1': currentMessage };

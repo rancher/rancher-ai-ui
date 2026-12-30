@@ -11,9 +11,10 @@ import { Agent, ChatEvent, ChatEventType } from '../../types';
  */
 
 const ICONS = {
-  [ChatEventType.Agent]:   'icon-ai',
-  [ChatEventType.Tool]:    'icon-terminal',
-  [ChatEventType.UITools]: 'icon-application',
+  [ChatEventType.Agent]:    'icon-ai',
+  [ChatEventType.Tool]:     'icon-terminal',
+  [ChatEventType.UITools]:  'icon-application',
+  [ChatEventType.Thinking]: 'icon-thinking-process',
 };
 
 const store = useStore();
@@ -41,6 +42,10 @@ const title = computed(() => {
     return t('ai.chatEvent.uiTools');
   }
 
+  if (props.event.type === ChatEventType.Thinking) {
+    return t('ai.chatEvent.thinking');
+  }
+
   return props.agents.find((a) => a.name === props.event.name)?.displayName || props.event.name;
 });
 
@@ -61,6 +66,10 @@ const details = computed(() => [
   {
     key:   'query',
     value: props.event.query,
+  },
+  {
+    key:   'thoughts',
+    value: props.event.thoughts?.trim(),
   },
   {
     key:   'startedAt',

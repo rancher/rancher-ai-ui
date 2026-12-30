@@ -324,7 +324,6 @@ export function formatFileMessages(principal: any, messages: Message[]): string 
 
     body += msg.templateContent?.content?.message ? `${ msg.templateContent.content.message }\n` : '';
     body += msg.messageContent ? `${ msg.messageContent }\n` : '';
-    body += msg.thinkingContent ? `${ msg.thinkingContent }\n` : '';
 
     if (msg.contextContent?.length) {
       body += `Context: ${ JSON.stringify(msg.contextContent) }\n`;
@@ -395,6 +394,15 @@ export function formatStopMessage(value: string): { type: MessageStopType | Plan
   return null;
 }
 
+/**
+ * Without an end tag, all the remaining text is thoughts, e.g. in a stopped message.
+ */
+function removeThoughts(value: string): string {
+  const answer = value?.replace(/<think>[\s\S]*?(?:<\/think>|$)|<\/think>/g, '');
+
+  return answer === value ? value : answer.trim();
+}
+
 export function buildMessageFromHistoryMessage(t: Function, msg: HistoryChatMessage, agents: Agent[]): Message {
   /**
    * Parsing agent metadata
@@ -435,6 +443,13 @@ export function buildMessageFromHistoryMessage(t: Function, msg: HistoryChatMess
   }
 
   /**
+   * Removing the thoughts, before their links are taken for source links
+   */
+  if (msg.role === 'agent') {
+    msg.message = removeThoughts(msg.message);
+  }
+
+  /**
    * Parsing confirmation action
    */
   let confirmation = undefined;
@@ -467,31 +482,6 @@ export function buildMessageFromHistoryMessage(t: Function, msg: HistoryChatMess
   }
 
   /**
-   * Parsing thinking content
-   */
-  let thinkingContent = '';
-
-  if (msg.message?.includes(Tag.ThinkingStart)) {
-    const startIdx = msg.message.indexOf(Tag.ThinkingStart);
-    const endIdx = msg.message.indexOf(Tag.ThinkingEnd);
-
-    // The end tag might not exist if the message was stopped manually
-    // If closing tag exists, use it; otherwise, extract to end of message (for stopped messages)
-    const endPos = endIdx !== -1 ? endIdx + Tag.ThinkingEnd.length : msg.message.length;
-
-    const thinkingPart = msg.message.substring(startIdx, endPos);
-
-    thinkingContent = thinkingPart
-      .replaceAll(Tag.ThinkingStart, '')
-      .replaceAll(Tag.ThinkingEnd, '')
-      .trim();
-
-    const remaining = msg.message.replace(thinkingPart, '').trim();
-
-    msg.message = remaining;
-  }
-
-  /**
    * Parsing summary content
    */
   const summaryContent = msg.labels?.[MessageLabelKey.Summary] || undefined;
@@ -513,10 +503,7 @@ export function buildMessageFromHistoryMessage(t: Function, msg: HistoryChatMess
   return {
     role,
     completed:         true,
-    thinking:          false,
-    showThinking:      false,
     agentMetadata,
-    thinkingContent,
     contextContent,
     summaryContent,
     relatedResourcesActions,

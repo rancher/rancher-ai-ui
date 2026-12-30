@@ -280,16 +280,19 @@ export const enum ChatEventType {
   Agent = 'agent',
   Tool = 'tool',
   UITools = 'ui-tools',
+  Thinking = 'thinking',
 }
 
 /**
  * A step of the work on a request, sent by the AI agent with the processing-subagent tags.
+ * Only the thinking events are built by the UI, from the text between the think tags.
  */
 export interface ChatEvent {
   id: string;
   type: ChatEventType;
   name: string;
   query?: string;
+  thoughts?: string;
   tool?: string;
   startedAt: string;
   durationMs?: number;
@@ -306,12 +309,11 @@ export const enum MessageTimelineItemType {
 
 /**
  * Something that arrived while a message was open.
- * The offsets are its place: the length of the texts of the message at its arrival.
+ * The offset is its place: the length of the text of the message at its arrival.
  */
 export interface MessageTimelineItem {
   type: MessageTimelineItemType;
   textOffset: number;
-  thinkingOffset: number;
   event?: ChatEvent;
   messageId?: number | string;
 }
@@ -320,16 +322,13 @@ export interface Message {
   id?: number | string;
   role: Role;
   agentMetadata?: AgentMetadata;
-  thinkingContent?: string;
   messageContent?: string;
   summaryContent?: string;
   contextContent?: Context[];
   templateContent?: MessageTemplate;
   planningContent?: MessagePlanning;
   stopType?: MessageStopType | PlanningStopType | null;
-  thinking?: boolean;
   completed?: boolean;
-  showThinking?: boolean;
   showCompleteMessage?: boolean;
   tools?: ToolCall[];
   timeline?: MessageTimelineItem[];
@@ -342,7 +341,6 @@ export interface Message {
 }
 
 export interface FormattedMessage extends Message {
-  formattedThinkingContent?: string;
   formattedMessageContent?: string;
 }
 

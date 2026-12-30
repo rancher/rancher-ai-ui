@@ -545,4 +545,397 @@ describe('Chat Events', () => {
     chat.messagesPanel().getEvents().should('not.exist');
     chat.messagesPanel().processingState().should('not.exist');
   });
+
+  describe('Thinking', () => {
+    const panel = chat.messagesPanel();
+    const thinking = panel.getThinkingEvent();
+    const confirmation = '<confirmation-response>{"type": "external", "name": "scale", "args": {"replicas": 2}}</confirmation-response>';
+    const plan = (status: string) => `<plan>${ JSON.stringify({
+      tasks: [{
+        task:           'T1',
+        additionalInfo: '',
+        status,
+        agent:          'rancher'
+      }],
+      approval:      false,
+      status:        'in_progress',
+      awaitingInput: false
+    }) }</plan>`;
+    const longThoughts = `First line. ${ 'The user wants the pods of all the namespaces. '.repeat(60) }\n${ 'averylongword'.repeat(20) }\nLast line.`;
+
+    it('It should show a thinking phase as a running event, and then as a finished one with its duration', () => {
+      receiveFromAgent(['<message>', '<think>']);
+      panel.getThinkingEvents().should('not.exist');
+
+      receiveFromAgent(['\n', 'The user wants the pods.']);
+      thinking.running().should('exist');
+      thinking.duration().should('not.exist');
+      thinking.icon().should('have.class', 'icon-thinking-process');
+      thinking.title().should('have.text', 'Thinking').and(($title) => {
+        expect($title[0].scrollWidth).to.be.at.most($title[0].clientWidth);
+      });
+
+      // A row of its own, not part of a bubble
+      thinking.self().parents('.chat-message').should('not.exist');
+      chat.getMessage(2).bubbles().should('not.exist');
+      panel.haveNoThinking('The user wants the pods.');
+
+      receiveFromAgent(['</think>']);
+      thinking.running().should('not.exist');
+      thinking.duration().invoke('text').should('match', /\d/);
+      chat.getMessage(2).bubbles().should('not.exist');
+
+      receiveFromAgent(['One pod.', '</message>']);
+      chat.getMessage(2).isCompleted();
+      chat.getMessage(2).bubbles().should('have.length', 1);
+      panel.haveNoThinking('The user wants the pods.');
+      panel.getThinkingEvents().should('have.length', 1);
+      panel.areInOrder(() => thinking.self(), () => panel.getText('One pod.'));
+    });
+
+    it('It should show no bubble and no label while an answer has no text yet', () => {
+      sendSimulatedRequest(chat);
+      receiveFromAgent(['<message>']);
+
+      chat.console().stopButton().should('exist');
+      panel.haveNoThinking();
+
+      receiveFromAgent([start(agentEvent)]);
+      panel.getEvent('e1').running().should('exist');
+      chat.getMessage(3).bubbles().should('not.exist');
+      panel.haveNoThinking();
+    });
+
+    it('It should show the thoughts in the details, which stay open and grow while it runs, and the start time', () => {
+      receiveFromAgent(['<message>', '<think>', 'The user wants the pods.']);
+
+      thinking.details().should('not.exist');
+      thinking.toggle().click();
+      thinking.thoughts().should('have.text', 'The user wants the pods.');
+      thinking.startedAt().invoke('text').should('match', /\d/);
+
+      receiveFromAgent([' I will list them.']);
+      thinking.thoughts().should('have.text', 'The user wants the pods. I will list them.');
+      thinking.running().should('exist');
+
+      receiveFromAgent(['</think>', 'One pod.', '</message>']);
+      chat.getMessage(2).isCompleted();
+      thinking.thoughts().should('have.text', 'The user wants the pods. I will list them.');
+
+      thinking.toggle().click();
+      thinking.details().should('not.exist');
+    });
+
+    (['narrowest', 'widest'] as const).forEach((width) => {
+      it(`It should show long thoughts in full, next to a plan card, a text and a confirmation, in the ${ width } chat`, () => {
+        chat.resizeTo(width);
+
+        receiveFromAgent(['<message>', plan('in_progress'), start(agentEvent), '<think>', longThoughts]);
+        thinking.isNotCovered();
+        thinking.toggle().click({ scrollBehavior: 'center' });
+        thinking.thoughts().should('contain.text', 'First line.').and('contain.text', 'Last line.');
+        thinking.thoughtsAreReadable();
+
+        receiveFromAgent(['</think>', 'Result of T1.', confirmation, '</message>']);
+        chat.getMessage(2).confirmButton().should('exist');
+        thinking.thoughtsAreReadable();
+
+        // The plan card is sticky: compare the places with the panel scrolled to the top
+        panel.scrollTop();
+        panel.areInOrder(
+          () => chat.getMessage(2).planning().self(),
+          () => panel.getEvent('e1').self(),
+          () => thinking.self(),
+          () => panel.getText('Result of T1.'),
+          () => chat.getMessage(2).confirmButton()
+        );
+      });
+    });
+
+    it('It should show every phase in its place next to the other events, the texts and the UI tools', () => {
+      receiveFromAgent([
+        '<message>',
+        start(agentEvent),
+        '<think>',
+        '\nThe user wants the pods.\n',
+        ' I will list them.\n',
+        '</think>',
+        start(toolEvent),
+        end({
+          ...toolEvent,
+          durationMs: 10
+        }),
+        mcpResponse,
+        '<think>',
+        '\nThere is only nginx.\n',
+        '</think>',
+        'There is',
+        ' one pod.',
+        start(uiToolsEvent),
+        '<processing-ui-tools/>',
+        `<ui-tools>${ JSON.stringify([{
+          toolName: 'suggestions',
+          input:    { suggestion1: 'Show the logs of nginx' }
+        }]) }</ui-tools>`,
+        end({
+          ...uiToolsEvent,
+          durationMs: 6,
+          tokens:     1380
+        }),
+        end({
+          ...agentEvent,
+          durationMs: 5741,
+          tokens:     220
+        }),
+        '</message>'
+      ]);
+
+      chat.getMessage(2).isCompleted();
+      chat.getMessage(2).bubbles().should('have.length', 1);
+      chat.getMessage(2).resourceButton({ name: 'nginx' }).should('have.length', 1);
+      panel.getSuggestion('Show the logs of nginx').should('exist');
+      panel.getThinkingEvents().should('have.length', 2);
+      panel.haveNoThinking('The user wants the pods.', 'There is only nginx.');
+
+      panel.areInOrder(
+        () => panel.getEvent('e1').self(),
+        () => thinking.self(),
+        () => panel.getEvent('e2').self(),
+        () => panel.getThinkingEvent(1).self(),
+        () => panel.getText('There is one pod.'),
+        () => panel.getEvent('e3').self()
+      );
+
+      [thinking, panel.getThinkingEvent(1)].forEach((event) => {
+        event.isNotCovered();
+        event.toggle().click();
+      });
+      thinking.thoughts().should('contain.text', 'The user wants the pods.').and('contain.text', 'I will list them.');
+      panel.getThinkingEvent(1).thoughts().should('have.text', 'There is only nginx.');
+    });
+
+    [
+      {
+        name:   'alone',
+        frames: ['<think>', 'Let me look.', '</think>', 'One pod.']
+      },
+      {
+        name:   'with text',
+        frames: ['<think>\nLet me', ' look.\n</think>\n\nOne', ' pod.']
+      },
+      {
+        name:   'split',
+        frames: ['<th', 'ink>Let me look.</thi', 'nk>One pod.']
+      },
+      {
+        name:   'all in one frame',
+        frames: ['<think>Let me look.</think>One pod.']
+      }
+    ].forEach(({ name, frames }) => {
+      it(`It should show the same event and answer when the tags arrive ${ name }`, () => {
+        receiveFromAgent(['<message>', ...frames, '</message>']);
+
+        chat.getMessage(2).isCompleted();
+        panel.getThinkingEvents().should('have.length', 1);
+        thinking.duration().should('exist');
+        thinking.toggle().click();
+        thinking.thoughts().should('have.text', 'Let me look.');
+        panel.getText('One pod.').invoke('text').invoke('trim').should('equal', 'One pod.');
+        panel.haveNoThinking('Let me look.');
+      });
+    });
+
+    it('It should not lose a text that only looks like the start of a tag', () => {
+      receiveFromAgent(['<message>', 'There are 3 <', ' 5 pods.', ' And 4 <', start(toolEvent), 'Done <', '</message>']);
+
+      chat.getMessage(2).isCompleted();
+      panel.getThinkingEvents().should('not.exist');
+      panel.getText('There are 3 < 5 pods. And 4 <').should('exist');
+      panel.areInOrder(
+        () => panel.getText('There are 3 < 5 pods. And 4 <'),
+        () => panel.getEvent('e2').self(),
+        () => panel.getText('Done <')
+      );
+    });
+
+    it('It should show neither an event nor a bubble for a phase with only white space', () => {
+      receiveFromAgent(['<message>', '<think>', '\n\n', '</think>', start(toolEvent)]);
+
+      panel.getEvent('e2').self().should('exist');
+      panel.getThinkingEvents().should('not.exist');
+      chat.getMessage(2).bubbles().should('not.exist');
+
+      receiveFromAgent(['One pod.', '</message>']);
+      chat.getMessage(2).isCompleted();
+      panel.getThinkingEvents().should('not.exist');
+      chat.getMessage(2).bubbles().should('have.length', 1);
+    });
+
+    [
+      {
+        name:  'the start of a tool',
+        frame: start(toolEvent),
+        check: () => panel.getEvent('e2').running().should('exist')
+      },
+      {
+        name:  'the resources of a tool',
+        frame: mcpResponse,
+        check: () => {}
+      },
+      {
+        name:  'the selection of the UI tools',
+        frame: '<processing-ui-tools/>',
+        check: () => {}
+      },
+      {
+        name:  'a plan',
+        frame: plan('in_progress'),
+        check: () => chat.getMessage(2).planning().self().should('exist')
+      },
+      {
+        name:  'a confirmation',
+        frame: confirmation,
+        check: () => chat.getMessage(2).confirmButton().should('exist')
+      },
+    ].forEach(({ name, frame, check }) => {
+      it(`It should end a phase without its closing tag at ${ name }, and show the text after it in the answer`, () => {
+        receiveFromAgent(['<message>', '<think>', 'I will list them.']);
+        thinking.running().should('exist');
+
+        receiveFromAgent([frame]);
+        thinking.running().should('not.exist');
+        thinking.duration().should('not.exist');
+        check();
+
+        receiveFromAgent(['One pod.', '</message>']);
+        chat.getMessage(2).isCompleted();
+        thinking.duration().should('not.exist');
+        thinking.toggle().click({ scrollBehavior: 'center' });
+        thinking.thoughts().should('have.text', 'I will list them.');
+        panel.haveNoThinking('I will list them.');
+        panel.getText('One pod.').should('exist');
+      });
+    });
+
+    [
+      {
+        name: 'the end of the message',
+        stop: () => receiveFromAgent(['</message>'])
+      },
+      {
+        name: 'the end of the connection',
+        stop: () => cy.window().then((win) => getSocket(win).close())
+      }
+    ].forEach(({ name, stop }) => {
+      it(`It should not show a phase as running, nor its duration, after ${ name }`, () => {
+        receiveFromAgent(['<message>', '<think>', 'I will list them.']);
+        thinking.running().should('exist');
+
+        stop();
+
+        thinking.running().should('not.exist');
+        thinking.duration().should('not.exist');
+        thinking.toggle().click();
+        thinking.thoughts().should('have.text', 'I will list them.');
+        chat.getMessage(2).bubbles().should('not.exist');
+      });
+    });
+
+    it('It should end the phase at a sign-in request, and show both and the answer in order', () => {
+      stubSignIn();
+      sendSimulatedRequest(chat);
+
+      receiveFromAgent(['<message>', '<think>', 'I need Fleet.', authentication]);
+      thinking.running().should('not.exist');
+      thinking.duration().should('not.exist');
+
+      chat.getMessage(4).confirmButton().click();
+      cy.get('@wsSend').should('have.been.calledWith', 'authentication_confirmed');
+
+      receiveFromAgent(['There is one pod.', '</message>']);
+      chat.getMessage(3).isCompleted();
+      panel.getThinkingEvents().should('have.length', 1);
+      panel.haveNoThinking('I need Fleet.');
+      panel.areInOrder(
+        () => thinking.self(),
+        () => chat.getMessage(4).self(),
+        () => panel.getText('There is one pod.')
+      );
+    });
+
+    [
+      {
+        name:  'a stop',
+        frame: '<stop-message>{"reason": "message-manual-stop"}</stop-message>',
+        text:  'You stopped the previous response.'
+      },
+      {
+        name:  'an error',
+        frame: '<error>{"message": "boom"}</error>',
+        text:  'boom'
+      }
+    ].forEach(({ name, frame, text }) => {
+      it(`It should keep the thoughts that arrived before ${ name }, above its system message and without a bubble`, () => {
+        sendSimulatedRequest(chat);
+        receiveFromAgent(['<message>', start(agentEvent), '<think>', 'The user wants']);
+        thinking.running().should('exist');
+
+        receiveFromAgent([frame, '</message>']);
+        chat.getMessage(4).containsTextValue(text);
+
+        thinking.running().should('not.exist');
+        thinking.duration().should('not.exist');
+        thinking.toggle().click();
+        thinking.thoughts().should('have.text', 'The user wants');
+        panel.haveNoThinking('The user wants');
+        panel.areInOrder(
+          () => panel.getEvent('e1').self(),
+          () => thinking.self(),
+          () => chat.getMessage(4).self()
+        );
+      });
+    });
+
+    it('It should not make a source link of a link inside the thoughts', () => {
+      receiveFromAgent([
+        '<message>',
+        '<think>',
+        'See <mcp-doclink>https://www.rancher.com/support/</mcp-doclink>',
+        '</think>',
+        'One pod.',
+        '<mcp-doclink>https://www.rancher.com/why-rancher</mcp-doclink>',
+        '</message>'
+      ]);
+
+      chat.getMessage(2).isCompleted();
+      chat.getMessage(2).sourceLink(0).should('contain.text', 'Why Rancher');
+      chat.getMessage(2).sourceLink(1).should('not.exist');
+    });
+
+    it('It should copy and download the chat without the thoughts, also when they are shown', () => {
+      const menu = new ChatPanelMenuPo();
+
+      cy.window().then((win: any) => {
+        cy.stub(win.navigator.clipboard, 'writeText').as('clipboardWrite').resolves();
+        cy.spy(win.URL, 'createObjectURL').as('downloadedFile');
+      });
+
+      receiveFromAgent(['<message>', '<think>', 'Let me look.', '</think>', 'One pod.', '</message>']);
+      chat.getMessage(2).isCompleted();
+      thinking.toggle().click();
+      thinking.thoughts().should('have.text', 'Let me look.');
+
+      chat.getMessage(2).copyButton().click();
+      cy.get('@clipboardWrite').should('have.been.calledOnceWith', 'One pod.');
+
+      menu.toggleMenu();
+      menu.clickOption('Download Messages');
+      cy.get('@downloadedFile').should('have.been.called').then((spy: any) => spy.lastCall.args[0].text())
+        .should((file: string) => {
+          expect(file).to.contain('One pod.');
+          expect(file).to.not.contain('Let me look.');
+          expect(file).to.not.contain('think>');
+        });
+    });
+  });
 });
