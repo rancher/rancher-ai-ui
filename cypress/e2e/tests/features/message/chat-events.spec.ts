@@ -93,6 +93,7 @@ describe('Chat Events', () => {
         ...agentEvent,
         durationMs: 4230
       }),
+      'There is one pod.',
       start(uiToolsEvent),
       end({
         ...uiToolsEvent,
