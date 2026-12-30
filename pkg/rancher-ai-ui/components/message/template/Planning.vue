@@ -3,7 +3,6 @@ import { type PropType } from 'vue';
 import { Agent, Message } from '../../../types';
 import StatusInfo from '../planning/StatusInfo.vue';
 import ApprovalInfo from '../planning/ApprovalInfo.vue';
-import MessageComponent from '../index.vue';
 
 const props = defineProps({
   message: {
@@ -17,19 +16,15 @@ const props = defineProps({
   disabled: {
     type:    Boolean,
     default: false,
-  },
-  pendingConfirmation: {
-    type:    Boolean,
-    default: false,
   }
 });
 
-const emit = defineEmits(['update:message', 'confirm:message', 'send:message', 'stop:message', 'collapse']);
+const emit = defineEmits(['update:message', 'confirm:message', 'stop:message', 'collapse']);
 
 function handleCollapse(isCollapsed: boolean) {
   emit('collapse');
   emit('update:message', {
-    ...props.message,
+    id:              props.message.id,
     planningContent: {
       ...props.message.planningContent,
       isCollapsed
@@ -59,20 +54,16 @@ function handleCollapse(isCollapsed: boolean) {
       :disabled="props.disabled"
       :timestamp="props.message.timestamp"
     />
-    <MessageComponent
-      v-else
-      :message="props.message"
-      :disabled="props.disabled"
-      :pending-confirmation="props.pendingConfirmation"
-      @update:message="emit('update:message', $event)"
-      @confirm:message="emit('confirm:message', $event)"
-      @send:message="emit('send:message', $event)"
-    />
   </div>
 </template>
 
 <style lang="scss">
   .chat-planning-message {
     display: contents;
+  }
+
+  // The opaque strip above the plan card is higher than the gap between the messages: it would cover the event
+  .chat-event + .chat-planning-message .planning-state-container {
+    margin-top: 12px;
   }
 </style>

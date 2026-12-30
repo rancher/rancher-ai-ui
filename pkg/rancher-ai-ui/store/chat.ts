@@ -5,8 +5,10 @@ import {
   ChatMetadata,
   ConfirmationStatus, Message, MessageInternalSource, MessagePhase, MessageProcessingState, Role,
   MessagePlanning as MessagePlanningState,
-  MessagePlanningStatus
+  MessagePlanningStatus,
+  MessageTimelineItemType
 } from '../types';
+import { addTimelineItem } from '../utils/timeline';
 
 /**
  * Manages the state of chat conversations within the Rancher AI UI.
@@ -132,8 +134,11 @@ const mutations = {
     state.chats[chatId].agentName = agentName;
   },
 
-  addMessage(state: State, args: { chatId: string; message: Message }) {
-    const { chatId, message } = args;
+  /**
+   * With a parentId, the message has its place in the timeline of that message
+   */
+  addMessage(state: State, args: { chatId: string; message: Message; parentId?: number | string }) {
+    const { chatId, message, parentId } = args;
 
     if (!chatId || !state.chats[chatId]) {
       return;
@@ -151,6 +156,15 @@ const mutations = {
       ...message,
       id: msgId
     };
+
+    const parent = parentId ? state.chats[chatId].messages[parentId] : null;
+
+    if (parent) {
+      addTimelineItem(parent, {
+        type:      MessageTimelineItemType.Message,
+        messageId: msgId
+      });
+    }
   },
 
   updateMessage(state: State, args: { chatId: string; message: Partial<Message> }) {
@@ -338,10 +352,11 @@ const actions = {
     }
   },
 
-  async addMessage({ commit, state }: { commit: Function; state: State }, { chatId, message }: { chatId: string; message: Message }) {
+  async addMessage({ commit, state }: { commit: Function; state: State }, { chatId, message, parentId }: { chatId: string; message: Message; parentId?: number | string }) {
     commit('addMessage', {
       chatId,
-      message
+      message,
+      parentId
     });
 
     return state.chats[chatId]?.msgIdCnt;

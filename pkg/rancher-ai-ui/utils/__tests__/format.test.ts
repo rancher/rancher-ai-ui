@@ -201,10 +201,9 @@ describe('buildMessageFromHistoryMessage', () => {
     expect(result.role).toBe(Role.User);
     expect(result.messageContent).toBe('Hello, how are you?');
     expect(result.completed).toBe(true);
-    expect(result.thinkingContent).toBe('');
   });
 
-  it('should build an assistant message with thinking content (closed tags)', () => {
+  it('should remove the thoughts of an assistant message (closed tags)', () => {
     const historyMsg = {
       role:      'agent',
       message:   `${ Tag.ThinkingStart }Let me think about this.${ Tag.ThinkingEnd }Here is my response.`,
@@ -214,7 +213,6 @@ describe('buildMessageFromHistoryMessage', () => {
     const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
 
     expect(result.role).toBe(Role.Assistant);
-    expect(result.thinkingContent).toBe('Let me think about this.');
     expect(result.messageContent).toBe('Here is my response.');
   });
 
@@ -228,7 +226,6 @@ describe('buildMessageFromHistoryMessage', () => {
 
     const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
 
-    expect(result.thinkingContent).toBe('I was thinking about this when...');
     expect(result.messageContent).toBe('ai.message.system.message-manual-stop.info');
     expect(result.stopType).toBe(MessageStopType.Manual);
   });
@@ -248,7 +245,7 @@ describe('buildMessageFromHistoryMessage', () => {
     expect(result.stopType).toBe(MessageStopType.Manual);
   });
 
-  it('should extract thinking content and preserve message content after it', () => {
+  it('should preserve the message content after the thoughts', () => {
     const historyMsg = {
       role:    'agent',
       message: `${ Tag.ThinkingStart }Analyzing the request${ Tag.ThinkingEnd }Here's what I found:
@@ -260,22 +257,45 @@ describe('buildMessageFromHistoryMessage', () => {
 
     const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
 
-    expect(result.thinkingContent).toBe('Analyzing the request');
-    expect(result.messageContent).toContain('Here\'s what I found:');
-    expect(result.messageContent).toContain('First point');
+    expect(result.messageContent).toBe('Here\'s what I found:\n\n1. First point\n2. Second point');
   });
 
-  it('should handle multiple thinking tags (only first is extracted)', () => {
-    const historyMsg = {
+  it.each([
+    ['all phases', '<think>First</think>Response <think>Second</think>text<think>Third</think>', 'Response text'],
+    ['a phase without end after other phases', '<think>First</think>Response<think>Second', 'Response'],
+    ['an end without start', 'Response</think> text', 'Response text'],
+    ['a start inside a phase', '<think>First <think>Second</think>Response', 'Response'],
+    ['a phase with only white space', '<think>\n\n</think>\n\nResponse', 'Response'],
+    ['nothing from a text without the tags', ' a < b, <thinking> ', ' a < b, <thinking> '],
+  ])('should remove %s', (_, message, expected) => {
+    const result = buildMessageFromHistoryMessage(mockT, {
       role:      'agent',
-      message:   `${ Tag.ThinkingStart }First thought${ Tag.ThinkingEnd }Response ${ Tag.ThinkingStart }should not be included${ Tag.ThinkingEnd }`,
+      message,
       createdAt: '2026-10-29T10:00:00Z'
-    } as HistoryChatMessage;
+    } as HistoryChatMessage, mockAgents);
 
-    const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
+    expect(result.messageContent).toBe(expected);
+  });
 
-    expect(result.thinkingContent).toBe('First thought');
-    expect(result.messageContent).toBe(`Response ${ Tag.ThinkingStart }should not be included${ Tag.ThinkingEnd }`);
+  it('should not take the links of the thoughts for source links', () => {
+    const result = buildMessageFromHistoryMessage(mockT, {
+      role:      'agent',
+      message:   '<mcp-response>[]</mcp-response><think>See <mcp-doclink>https://thought.example</mcp-doclink></think>One pod.<mcp-doclink>https://answer.example</mcp-doclink>',
+      createdAt: '2026-10-29T10:00:00Z'
+    } as HistoryChatMessage, mockAgents);
+
+    expect(result.sourceLinks).toStrictEqual(['https://answer.example']);
+    expect(result.messageContent).toBe('One pod.');
+  });
+
+  it('should not search the messages of the user for thoughts', () => {
+    const result = buildMessageFromHistoryMessage(mockT, {
+      role:      'user',
+      message:   'What is <think>this</think>?',
+      createdAt: '2026-10-29T10:00:00Z'
+    } as HistoryChatMessage, mockAgents);
+
+    expect(result.messageContent).toBe('What is <think>this</think>?');
   });
 
   it('should preserve agent metadata when agent is specified', () => {
@@ -354,7 +374,6 @@ describe('buildMessageFromHistoryMessage', () => {
 
     const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
 
-    expect(result.thinkingContent).toBe('Thinking about how to help...');
     expect(result.messageContent).toBe('ai.message.system.message-manual-stop.info');
     expect(result.role).toBe(Role.System);
     expect(result.stopType).toBe(MessageStopType.Manual);
@@ -383,7 +402,6 @@ describe('buildMessageFromHistoryMessage', () => {
 
     const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
 
-    expect(result.thinkingContent).toBe('All thinking no response');
     expect(result.messageContent).toBe('');
   });
 
@@ -412,7 +430,6 @@ describe('buildMessageFromHistoryMessage', () => {
 
     const result = buildMessageFromHistoryMessage(mockT, historyMsg, mockAgents);
 
-    expect(result.thinkingContent).toBe('Planning the deployment strategy...');
     expect(result.messageContent).toBe('ai.message.system.planning-manual-stop.info');
     expect(result.role).toBe(Role.System);
     expect(result.stopType).toBe(PlanningStopType.Manual);

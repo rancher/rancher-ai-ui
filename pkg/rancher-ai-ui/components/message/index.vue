@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, type PropType } from 'vue';
+import { nextTick, type PropType } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from '@shell/composables/useI18n';
 import RcButton from '@components/RcButton/RcButton.vue';
 import {
-  FormattedMessage, MessageInternalSource, MessagePhase, Role as RoleEnum, ToolActionEvent,
+  FormattedMessage, MessageInternalSource, Role as RoleEnum, ToolActionEvent,
   ToolActionEventType, Message
 } from '../../types';
 import { ToolName } from '../tools/types';
@@ -18,7 +18,6 @@ import Confirmation from './Confirmation.vue';
 import ContextTag from '../context/ContextTag.vue';
 import UserAvatar from './avatar/UserAvatar.vue';
 import SystemAvatar from './avatar/SystemAvatar.vue';
-import Processing from '../Processing.vue';
 import BubbleButton from '../BubbleButton.vue';
 import { useInputComposable } from '../../composables/useInputComposable';
 
@@ -48,11 +47,6 @@ const emit = defineEmits(['update:message', 'confirm:message', 'send:message']);
 
 const { updateInput, cleanInputAndTags, focusConsoleInput } = useInputComposable();
 
-const isThinking = computed(() => props.message.role === RoleEnum.Assistant &&
-  !props.message.completed &&
-  (props.message.thinking || !props.message.formattedMessageContent)
-);
-
 function handleCopy() {
   let text = extractMessageText(props.message);
 
@@ -78,17 +72,8 @@ function handleShowCompleteMessage() {
   const showCompleteMessage = !props.message.showCompleteMessage;
 
   nextTick(() => emit('update:message', {
-    ...props.message,
+    id: props.message.id,
     showCompleteMessage
-  }));
-}
-
-function handleShowThinking() {
-  const showThinking = !props.message.showThinking;
-
-  nextTick(() => emit('update:message', {
-    ...props.message,
-    showThinking
   }));
 }
 
@@ -126,12 +111,6 @@ function handleToolAction(event: ToolActionEvent) {
           v-if="!props.disabled"
           class="chat-msg-bubble-actions"
         >
-          <BubbleButton
-            v-if="props.message.role === RoleEnum.Assistant && !!props.message.thinkingContent"
-            :icon="'icon-thinking-process'"
-            :tooltip="props.message.showThinking ? t('ai.message.actions.tooltip.hideThinking') : t('ai.message.actions.tooltip.showThinking')"
-            @click="handleShowThinking"
-          />
           <BubbleButton
             v-if="props.message.role === RoleEnum.User && !props.pendingConfirmation"
             :icon="'icon-edit'"
@@ -173,20 +152,6 @@ function handleToolAction(event: ToolActionEvent) {
               {{ t('ai.agents.adaptiveMode.label') }}
             </span>
           </div>
-          <div v-if="!props.disabled && isThinking">
-            <Processing
-              data-testid="rancher-ai-ui-chat-message-thinking-label"
-              :phase="MessagePhase.Thinking"
-            />
-          </div>
-          <span v-if="props.message.showThinking">
-            <br v-if="isThinking">
-            <span
-              v-if="props.message.formattedThinkingContent"
-              v-clean-html="props.message.formattedThinkingContent"
-            />
-            <br>
-          </span>
           <span
             v-if="!!props.message.summaryContent"
             v-clean-html="props.message.summaryContent"
@@ -239,15 +204,6 @@ function handleToolAction(event: ToolActionEvent) {
             })"
           />
         </div>
-        <RcButton
-          v-if="props.message.role === RoleEnum.Assistant && !!props.message.thinkingContent && props.message.showThinking"
-          class="inline-button"
-          small
-          variant="ghost"
-          @click="handleShowThinking"
-        >
-          <a>{{ t('ai.message.actions.hideThinking') }}</a>
-        </RcButton>
         <RcButton
           v-if="!!props.message.summaryContent"
           class="inline-button"

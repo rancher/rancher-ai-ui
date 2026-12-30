@@ -6,13 +6,13 @@
 
 ## Source Components Analyzed
 
-- `pkg/rancher-ai-ui/components/message/index.vue` — per-message action buttons (copy, edit, resend, thinking toggle)
+- `pkg/rancher-ai-ui/components/message/index.vue` — per-message action buttons (copy, edit, resend)
 - `pkg/rancher-ai-ui/components/BubbleButton.vue` — action button with optional success-checkmark feedback
 - `pkg/rancher-ai-ui/composables/useInputComposable.ts` — `updateInput()` / `focusConsoleInput()` used by edit-before-resend
 
 ## Existing Coverage
 
-None. The existing `message.spec.ts` covers message rendering (welcome, context, thinking label, list of resources, source links, confirm/cancel). The `chat.spec.ts` uses `resendButton()` at line 751 but **only to assert scroll behavior** — it does not test the resend feature itself. Copy and edit-before-resend have zero coverage.
+None. The existing `message.spec.ts` covers message rendering (welcome, context, thinking Event, list of resources, source links, confirm/cancel). The `chat.spec.ts` uses `resendButton()` at line 751 but **only to assert scroll behavior** — it does not test the resend feature itself. Copy and edit-before-resend have zero coverage.
 
 ---
 

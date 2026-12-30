@@ -128,14 +128,13 @@ describe('History Messages', () => {
     // Verify that the reponse message is properly parsed
     const historyResponseMessage = chat.getMessage(2);
 
-    // Verify thinking content
-    historyResponseMessage.scrollIntoView();
-    historyResponseMessage.thinkingButton().click();
-
-    historyResponseMessage.scrollIntoView();
-    historyResponseMessage.containsText('Thinking about the response');
+    // Verify that nothing of the thinking phase is there
+    historyResponseMessage.self().should('exist');
+    chat.messagesPanel().getThinkingEvents().should('not.exist');
+    chat.messagesPanel().haveNoThinking('Thinking about the response');
 
     // Verify main content
+    historyResponseMessage.scrollIntoView();
     historyResponseMessage.containsText('This is a bold text and this is an italic text.');
 
     // Verify resource actions
@@ -307,7 +306,82 @@ describe('History Messages', () => {
     historyCanceledMessage.isCanceled();
   });
 
-  it('It should properly parse thinking phase of stopped messages', () => {
+  it('It should show nothing of the thinking phases of the stored messages', () => {
+    const agentRow = (row: object) => ({
+      role:      'agent',
+      agent:     null,
+      message:   '',
+      tags:      [],
+      tools:     [],
+      createdAt: '2026-12-30T10:24:00.842Z',
+      ...row
+    });
+    const mcpResponse = '<mcp-response>[{"namespace": "default", "kind": "Pod", "cluster": "local", "name": "nginx", "type": "pod"}]</mcp-response>';
+    const confirmation = '<confirmation-response>{"type": "external", "name": "scale", "args": {"replicas": 2}}</confirmation-response>';
+
+    chat.open();
+    chat.getMessage(1).isCompleted();
+
+    cy.enqueueLLMResponse({ text: 'One pod.' });
+    chat.sendMessage('List the pods');
+    chat.getMessage(3).isCompleted();
+
+    history.open();
+    history.createChat();
+    chat.getMessage(1).isCompleted();
+
+    // The rows of an old chat, as the released AI agent returns them
+    cy.intercept('GET', '**/chats/*/messages', [
+      agentRow({
+        role:    'user',
+        message: 'List the pods'
+      }),
+      agentRow({ message: '<think>Only thoughts.</think>' }),
+      agentRow({ message: `${ mcpResponse }<think>First thoughts. <mcp-doclink>https://www.rancher.com/support/</mcp-doclink></think>There is <think>Second thoughts.</think>one pod.<mcp-doclink>https://www.rancher.com/why-rancher</mcp-doclink>` }),
+      agentRow({
+        message: '<think>Thoughts before the tools.</think>',
+        tools:   [{
+          toolName: 'suggestions',
+          input:    { suggestion1: 'Show the logs of nginx' }
+        }]
+      }),
+      agentRow({
+        message:      confirmation,
+        confirmation: true
+      }),
+      agentRow({ message: 'Scaled.<think>Thoughts without an end.' }),
+      agentRow({
+        message: '<think>Stopped thoughts.',
+        stopped: 'message-manual-stop'
+      }),
+    ]).as('storedMessages');
+
+    history.open();
+    history.chatItem(0).select();
+    cy.wait('@storedMessages');
+    chat.isReady();
+
+    chat.getMessage(1).containsTextValue('List the pods');
+
+    // The row with only thoughts is not there
+    chat.getMessage(2).containsTextValue('There is one pod.');
+    chat.getMessage(2).resourceButton({ name: 'nginx' }).should('exist');
+    chat.getMessage(2).sourceLink(0).should('contain.text', 'Why Rancher');
+    chat.getMessage(2).sourceLink(1).should('not.exist');
+
+    chat.messagesPanel().getSuggestion('Show the logs of nginx').should('exist');
+    chat.getMessage(4).isConfirmed();
+    chat.getMessage(5).containsTextValue('Scaled.');
+    chat.getMessage(6).containsTextValue('You stopped the previous response');
+    chat.messagesPanel().getMessages().should('have.length', 6);
+
+    chat.messagesPanel().getEvents().should('not.exist');
+    chat.messagesPanel().self().should('not.contain.text', 'houghts')
+      .and('not.contain.text', '</think>')
+      .and('not.contain.text', 'Show Thinking');
+  });
+
+  it('It should show nothing of the thinking phase of stopped messages', () => {
     chat.open();
 
     let welcomeMessage = chat.getMessage(1);
@@ -343,7 +417,7 @@ describe('History Messages', () => {
 
     const resultMessage = chat.getMessage(3);
 
-    resultMessage.self().should('exist');
+    chat.messagesPanel().getThinkingEvent().self().should('exist');
 
     chat.console().stopButton().click();
 
@@ -362,21 +436,15 @@ describe('History Messages', () => {
     history.chatItem(0).select();
     chat.isReady();
 
-    // Verify stopped thinking phase
-    const historyResultMessage = chat.getMessage(2);
-
-    historyResultMessage.self().should('not.contain.text', 'your response');
-
-    historyResultMessage.thinkingButton().click();
-
-    historyResultMessage.self().should('contain.text', 'very');
-    historyResultMessage.self().should('not.contain.text', 'long thinking');
-    historyResultMessage.self().should('not.contain.text', 'your response');
-
-    const stopNotificationMessage = chat.getMessage(3);
+    // Only the stop notification follows the request: the answer had only thoughts
+    const stopNotificationMessage = chat.getMessage(2);
 
     stopNotificationMessage.self().should('exist');
     stopNotificationMessage.containsText('You stopped the previous response');
+
+    chat.messagesPanel().getMessages().should('have.length', 2);
+    chat.messagesPanel().getThinkingEvents().should('not.exist');
+    chat.messagesPanel().haveNoThinking('very very', 'your response');
   });
 
   it('It should properly parse text content of stopped messages', () => {

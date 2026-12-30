@@ -82,6 +82,26 @@ export default class ChatPo extends ComponentPo {
     this.isClosed();
   }
 
+  /**
+   * Drag the side of the chat as far as it goes
+   */
+  resizeTo(width: 'narrowest' | 'widest') {
+    this.self().find('.resize-bar').trigger('mousedown', {
+      eventConstructor: 'MouseEvent',
+      force:            true
+    });
+    cy.get('html')
+      .trigger('mousemove', {
+        eventConstructor: 'MouseEvent',
+        screenX:          width === 'widest' ? 1 : 10000,
+        force:            true
+      })
+      .trigger('mouseup', {
+        eventConstructor: 'MouseEvent',
+        force:            true
+      });
+  }
+
   getMessages() {
     return this.messagesPanel().getMessages();
   }

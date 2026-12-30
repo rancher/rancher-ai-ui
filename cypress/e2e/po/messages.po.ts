@@ -1,16 +1,16 @@
 import ComponentPo from '@rancher/cypress/e2e/po/components/component.po';
 import { MessagePo, ErrorMessagePo } from '@/cypress/e2e/po/message.po';
+import ChatEventPo, { ThinkingEventPo } from '@/cypress/e2e/po/chat-event.po';
 
 export default class MessagesPo extends ComponentPo {
   constructor() {
     super('[data-testid="rancher-ai-ui-chat-messages"]');
   }
 
-  processingState(label?: string) {
-    if (label) {
-      return this.self().get(`[data-testid="rancher-ai-ui-processing-message-state-${ label.toLowerCase().replace(/\s/g, '-') }"]`);
-    }
-
+  /**
+   * The old label at the bottom of the messages. Use it only to check that it is not there.
+   */
+  processingState() {
     return this.self().get('[data-testid^="rancher-ai-ui-processing-message-state-"]');
   }
 
@@ -86,6 +86,69 @@ export default class MessagesPo extends ComponentPo {
 
   getMessage(id: string | number) {
     return new MessagePo(id.toString());
+  }
+
+  getEvents() {
+    return this.self().find('[data-testid^="rancher-ai-ui-chat-event-"]');
+  }
+
+  getEvent(id: string) {
+    return new ChatEventPo(id);
+  }
+
+  getThinkingEvents() {
+    return this.self().find('[data-testid^="rancher-ai-ui-chat-event-thinking-"]');
+  }
+
+  getThinkingEvent(index = 0) {
+    return new ThinkingEventPo(index);
+  }
+
+  /**
+   * Asserts that no message shows anything of the thinking phase: no label, no button, no tags and none of the given thoughts.
+   */
+  haveNoThinking(...thoughts: string[]) {
+    return this.self().should(($panel) => {
+      const messages = $panel.find('.chat-message');
+
+      expect(messages.find('.icon-thinking-process').length, 'thinking buttons in the messages').to.equal(0);
+
+      ['Thinking', '<think', '</think', ...thoughts].forEach((value) => {
+        expect(messages.text()).to.not.contain(value);
+      });
+    });
+  }
+
+  /**
+   * The part of an answer with the given text. The Events divide one answer into several parts.
+   */
+  getText(value: string) {
+    return this.self().contains('[data-testid="rancher-ai-ui-chat-message-formatted-content"]', value);
+  }
+
+  /**
+   * The suggestion with the given text. The index is not enough: every message can have its own suggestions.
+   */
+  getSuggestion(value: string) {
+    return this.self().contains('[data-testid^="rancher-ai-ui-chat-message-list-options-"]', value);
+  }
+
+  selectSuggestion(value: string) {
+    this.getSuggestion(value).find('.button-group-label').click();
+  }
+
+  /**
+   * Asserts that every element is entirely above the next one.
+   */
+  areInOrder(...elements: (() => Cypress.Chainable<any>)[]) {
+    elements.slice(1).forEach((lower, i) => {
+      elements[i]().then(($upper) => {
+        lower().should(($lower) => {
+          expect($upper[0].isConnected, 'upper element is in the page').to.equal(true);
+          expect($upper[0].getBoundingClientRect().bottom, 'bottom of the upper element').to.be.at.most($lower[0].getBoundingClientRect().top + 1);
+        });
+      });
+    });
   }
 
   getErrorMessage(index: number) {

@@ -10,6 +10,8 @@ import {
   Agent,
   AgentSelectionMode,
   ChatError,
+  ChatEvent,
+  ChatEventType,
   ChatMetadata,
   ChatUsage,
   ConfirmationResponse,
@@ -28,6 +30,7 @@ import {
   MessageStopType,
   MessageTag,
   MessageTemplateComponent,
+  MessageTimelineItemType,
   PlanningStopType,
   Role,
   SessionKey,
@@ -50,6 +53,7 @@ import {
   formatStopMessage,
   formatPlanning
 } from '../utils/format';
+import { addTimelineItem } from '../utils/timeline';
 import { validateUrl } from '../utils/url';
 import { downloadFile } from '@shell/utils/download';
 import { useContextComposable } from './useContextComposable';
@@ -59,7 +63,24 @@ import { useLocalStorageComposable } from './useLocalStorageComposable';
 import AuthenticationHandler from '../handlers/authentication';
 import Notifications from '../handlers/notification';
 
-const EXPAND_THINKING = false;
+// The frames of the AI agent that are not text of the model. They are always whole and never have text of the model
+const CONTROL_FRAMES: string[] = [Tag.MessageStart, Tag.MessageEnd, Tag.ProcessingTools];
+
+const CONTROL_FRAME_TAGS: [Tag, Tag][] = [
+  [Tag.ProcessingSubagentInitStart, Tag.ProcessingSubagentInitEnd],
+  [Tag.ProcessingSubagentCompleteStart, Tag.ProcessingSubagentCompleteEnd],
+  [Tag.McpResultStart, Tag.McpResultEnd],
+  [Tag.ToolsStart, Tag.ToolsEnd],
+  [Tag.PlanningStart, Tag.PlanningEnd],
+  [Tag.ConfirmationStart, Tag.ConfirmationEnd],
+  [Tag.AuthenticationRequestStart, Tag.AuthenticationRequestEnd],
+  [Tag.TokenRefreshRequestStart, Tag.TokenRefreshRequestEnd],
+  [Tag.AgentMetadataStart, Tag.AgentMetadataEnd],
+  [Tag.StopStart, Tag.StopEnd],
+  [Tag.ErrorStart, Tag.ErrorEnd],
+  [Tag.AuthenticationErrorStart, Tag.AuthenticationErrorEnd],
+  [Tag.ChatErrorStart, Tag.ChatErrorEnd],
+];
 
 const MAX_MESSAGES_BEFORE_RECOMMENDATION = 5;
 
@@ -97,6 +118,12 @@ export function useChatMessageComposable(
 
   // The current message ended a plan, which is notified with the planning message
   let planningEndNotified = false;
+
+  // The thinking phase that is open. It gets an event with its first thought
+  let thinking: { startedAt: Date; eventId?: string } | null = null;
+
+  // The end of the text of the model when it can be the start of a think tag: the next frame decides
+  let heldText = '';
 
   const chatMetadata = computed<ChatMetadata>(() => store.getters['rancher-ai-ui/chat/metadata'] || {});
   const isChatInitialized = computed(() => !!chatMetadata.value.chatId);
@@ -229,10 +256,26 @@ export function useChatMessageComposable(
     setProcessingState({ phase: MessagePhase.Processing });
   }
 
-  async function addMessage(message: Message) {
+  async function addMessage(message: Message, parentId?: Message['id']) {
     return await store.dispatch('rancher-ai-ui/chat/addMessage', {
       chatId,
-      message
+      message,
+      ...(parentId ? { parentId } : {})
+    });
+  }
+
+  function findChatEvent(id?: string) {
+    return messages.value.flatMap((m) => m.timeline || []).find(({ event }) => event && event.id === id)?.event;
+  }
+
+  /**
+   * Nothing runs in the AI agent anymore: the events that are still open get no end
+   */
+  function interruptChatEvents() {
+    currentMsg.value.timeline?.forEach(({ event }) => {
+      if (event && event.durationMs === undefined) {
+        event.interrupted = true;
+      }
     });
   }
 
@@ -283,12 +326,9 @@ export function useChatMessageComposable(
     const agent = agentName ? agents.value.find((a) => a.name === agentName) : null;
 
     return {
-      role:                     Role.Assistant,
-      thinkingContent: '',
-      messageContent:  '',
-      showThinking:             EXPAND_THINKING,
-      thinking:                 false,
-      agentMetadata:   {
+      role:           Role.Assistant,
+      messageContent: '',
+      agentMetadata:  {
         agent:         agent || null,
         selectionMode: agentName ? AgentSelectionMode.Manual : AgentSelectionMode.Auto,
       },
@@ -388,7 +428,7 @@ export function useChatMessageComposable(
         actions
       });
 
-      await addMessage(message);
+      await addMessage(message, currentMsg.value.id);
     }
   }
 
@@ -439,7 +479,7 @@ export function useChatMessageComposable(
         actions
       });
 
-      await addMessage(message);
+      await addMessage(message, currentMsg.value.id);
 
       Notifications.message().send(store, storage, message);
     }
@@ -456,7 +496,8 @@ export function useChatMessageComposable(
 
     const message = buildSystemMessage({ content });
 
-    await addMessage(message);
+    // Not currentMsg: it is empty when the panel was opened again after the socket
+    await addMessage(message, pendingResponse.value?.id);
   }
 
   async function notifyStopMessage(type: MessageStopType | PlanningStopType) {
@@ -464,7 +505,7 @@ export function useChatMessageComposable(
 
     const message = buildSystemMessage({ content });
 
-    await addMessage(message);
+    await addMessage(message, currentMsg.value.id);
   }
 
   // TODO: Consider to receice single step notifications directly from the agent instead of aggregating them in the plan message
@@ -540,6 +581,8 @@ export function useChatMessageComposable(
   }
 
   function onclose() {
+    interruptThinking();
+
     if (currentMsg.value) {
       currentMsg.value.completed = true;
     }
@@ -619,7 +662,127 @@ export function useChatMessageComposable(
     }
   }
 
+  function isControlFrame(data: string) {
+    return CONTROL_FRAMES.includes(data) ||
+      CONTROL_FRAME_TAGS.some(([start, end]) => data.startsWith(start) && data.endsWith(end));
+  }
+
+  /**
+   * Divides the text of the model at the think tags, which can arrive in any part of a frame, also split over frames
+   */
+  function processText(data: string) {
+    const parts = (heldText + data).split(/(<\/?think>)/);
+    const last = parts.pop() || '';
+    const possibleTag = last.includes('<') ? last.slice(last.lastIndexOf('<')) : '';
+
+    heldText = [Tag.ThinkingStart, Tag.ThinkingEnd].some((tag) => tag.startsWith(possibleTag)) ? possibleTag : '';
+
+    [...parts, last.slice(0, last.length - heldText.length)].forEach((part) => {
+      if (part === Tag.ThinkingStart) {
+        thinking = thinking || { startedAt: new Date() };
+      } else if (part === Tag.ThinkingEnd) {
+        completeThinking();
+      } else {
+        addText(part);
+      }
+    });
+
+    setProcessingState({ phase: thinking ? MessagePhase.Thinking : MessagePhase.GeneratingResponse });
+  }
+
+  function addText(text: string) {
+    if (thinking) {
+      addThoughts(text);
+    } else {
+      addAnswer(text);
+    }
+  }
+
+  function addThoughts(text: string) {
+    if (!thinking || currentMsg.value.completed !== false) {
+      return;
+    }
+
+    const event = findChatEvent(thinking.eventId);
+
+    if (event) {
+      event.thoughts += text;
+    } else if (text.trim()) {
+      thinking.eventId = `thinking-${ currentMsg.value.id }-${ currentMsg.value.timeline?.length || 0 }`;
+
+      addTimelineItem(currentMsg.value, {
+        type:  MessageTimelineItemType.Event,
+        event: {
+          id:        thinking.eventId,
+          type:      ChatEventType.Thinking,
+          name:      '',
+          thoughts:  text,
+          startedAt: thinking.startedAt.toISOString()
+        }
+      });
+    }
+  }
+
+  function completeThinking() {
+    const event = thinking && findChatEvent(thinking.eventId);
+
+    if (thinking && event) {
+      event.durationMs = Date.now() - thinking.startedAt.getTime();
+    }
+
+    thinking = null;
+  }
+
+  /**
+   * No more text comes for the open phase, nor for the possible start of a tag
+   */
+  function interruptThinking() {
+    addText(heldText);
+    heldText = '';
+
+    const event = thinking && findChatEvent(thinking.eventId);
+
+    if (event) {
+      event.interrupted = true;
+    }
+
+    thinking = null;
+  }
+
+  function addAnswer(text: string) {
+    if (currentMsg.value.completed !== false || (!currentMsg.value.messageContent && !text.trim())) {
+      return;
+    }
+
+    if (text.startsWith(Tag.DocLinkStart) && text.endsWith(Tag.DocLinkEnd)) {
+      currentMsg.value.sourceLinks = formatSourceLinks(currentMsg.value.sourceLinks || [], text);
+
+      return;
+    }
+
+    // Trimmed now, as trimming the start of the whole text later would shift the places in the timeline
+    currentMsg.value.messageContent += currentMsg.value.messageContent ? text : text.trimStart();
+
+    if (currentMsg.value.messageContent?.includes(Tag.ToolsStart) && currentMsg.value.messageContent?.includes(Tag.ToolsEnd)) {
+      const { tools, remaining } = formatTools(currentMsg.value.tools || [], currentMsg.value.messageContent);
+
+      currentMsg.value.tools = tools;
+      currentMsg.value.messageContent = remaining;
+      currentMsg.value.timeline?.forEach((item) => {
+        item.textOffset = Math.min(item.textOffset, remaining.length);
+      });
+    }
+  }
+
   async function processMessageData(ws: WebSocket, data: string) {
+    if (!isControlFrame(data)) {
+      processText(data);
+
+      return;
+    }
+
+    interruptThinking();
+
     switch (data) {
     case Tag.MessageStart:
       setProcessingState({ phase: MessagePhase.Working });
@@ -629,16 +792,6 @@ export function useChatMessageComposable(
       currentMsg.value = getMessage(msgId);
       planningEndNotified = false;
       break;
-    case Tag.ThinkingStart: {
-      setProcessingState({ phase: MessagePhase.Thinking });
-      currentMsg.value.thinking = true;
-      break;
-    }
-    case Tag.ThinkingEnd: {
-      setProcessingState({ phase: MessagePhase.GeneratingResponse });
-      currentMsg.value.thinking = false;
-      break;
-    }
     case Tag.ProcessingTools:
       setProcessingState({ phase: MessagePhase.ProcessingTools });
 
@@ -647,7 +800,6 @@ export function useChatMessageComposable(
       setProcessingState({ phase: MessagePhase.Idle });
 
       currentMsg.value.messageContent = currentMsg.value.messageContent?.replace(/[\r\n]+$/, '');
-      currentMsg.value.thinking = false;
       currentMsg.value.completed = true;
 
       if (currentMsg.value.stopType) {
@@ -666,25 +818,29 @@ export function useChatMessageComposable(
 
       break;
     default:
+      // It can come late, e.g. while a sign-in is open, and must not change the phase
+      if (data.startsWith(Tag.ProcessingSubagentCompleteStart) && data.endsWith(Tag.ProcessingSubagentCompleteEnd)) {
+        const metadata = formatSubAgentProcessingMetadata(data);
+        const chatEvent = findChatEvent(metadata?.id);
+
+        if (chatEvent) {
+          Object.assign(chatEvent, metadata);
+        }
+        break;
+      }
+
       setProcessingState({ phase: MessagePhase.GeneratingResponse });
 
       if (data.startsWith(Tag.ProcessingSubagentInitStart) && data.endsWith(Tag.ProcessingSubagentInitEnd)) {
         const metadata = formatSubAgentProcessingMetadata(data);
 
-        const agent = agents.value.find((a) => a.name === metadata?.name);
-
-        const agentName = agent?.displayName || metadata?.name;
-
-        if (metadata && agentName) {
-          setProcessingState({
-            phase: MessagePhase.ProcessingSubagent,
-            label: `${ agentName }: ${ metadata.query?.slice(0, 100) || t('ai.processing.label.default') }`
+        // Released AI agents send no id
+        if (metadata?.id) {
+          addTimelineItem(currentMsg.value, {
+            type:  MessageTimelineItemType.Event,
+            event: metadata as ChatEvent
           });
         }
-        break;
-      }
-
-      if (data.startsWith(Tag.ProcessingSubagentCompleteStart) && data.endsWith(Tag.ProcessingSubagentCompleteEnd)) {
         break;
       }
 
@@ -698,6 +854,8 @@ export function useChatMessageComposable(
       }
 
       if (data.startsWith(Tag.AuthenticationRequestStart) && data.endsWith(Tag.AuthenticationRequestEnd)) {
+        interruptChatEvents();
+
         const metadata = formatMcpAuthenticationRequest(data);
 
         if (!metadata || !validateUrl(metadata.url)) {
@@ -709,10 +867,7 @@ export function useChatMessageComposable(
 
         await ensureAgentMcpAuthenticationRequest(ws, agents.value, metadata);
 
-        setProcessingState({
-          phase: MessagePhase.AwaitingConfirmation,
-          label: t('ai.processing.label.authenticationRequired')
-        });
+        setProcessingState({ phase: MessagePhase.AwaitingConfirmation });
 
         break;
       }
@@ -748,20 +903,6 @@ export function useChatMessageComposable(
 
           break;
         }
-      }
-
-      if (currentMsg.value.completed === false && currentMsg.value.thinking === true) {
-        if (!currentMsg.value.thinkingContent && data.trim() === '') {
-          break;
-        }
-        currentMsg.value.thinkingContent += data;
-        break;
-      }
-
-      if (currentMsg.value.completed === false && currentMsg.value.thinking === false) {
-        if (!currentMsg.value.messageContent && data.trim() === '') {
-          break;
-        }
 
         if (data.startsWith(Tag.McpResultStart) && data.endsWith(Tag.McpResultEnd)) {
           setProcessingState({ phase: MessagePhase.Finalizing });
@@ -783,7 +924,7 @@ export function useChatMessageComposable(
               actions: confirmationActions,
               status:  ConfirmationStatus.Pending,
             };
-            currentMsg.value.thinking = false;
+            addTimelineItem(currentMsg.value, { type: MessageTimelineItemType.Confirmation });
             currentMsg.value.completed = true;
 
             break;
@@ -822,6 +963,10 @@ export function useChatMessageComposable(
 
             if (planningState.value?.messageId === messageId) {
               // New planning state - bound to the current message
+              if (!currentMsg.value.timeline?.some(({ type }) => type === MessageTimelineItemType.Planning)) {
+                addTimelineItem(currentMsg.value, { type: MessageTimelineItemType.Planning });
+              }
+
               currentMsg.value.templateContent = {
                 component: MessageTemplateComponent.Planning,
                 content:   {
@@ -852,12 +997,6 @@ export function useChatMessageComposable(
           break;
         }
 
-        if (data.startsWith(Tag.DocLinkStart) && data.endsWith(Tag.DocLinkEnd)) {
-          currentMsg.value.sourceLinks = formatSourceLinks(currentMsg.value.sourceLinks || [], data);
-
-          break;
-        }
-
         if (data.startsWith(Tag.AuthenticationErrorStart) && data.endsWith(Tag.AuthenticationErrorEnd)) {
           const err = formatAuthenticationErrorMessage(data);
 
@@ -867,18 +1006,8 @@ export function useChatMessageComposable(
           };
         }
 
-        currentMsg.value.messageContent += data;
-
-        if (currentMsg.value.messageContent?.includes(Tag.ToolsStart) && currentMsg.value.messageContent?.includes(Tag.ToolsEnd)) {
-          const { tools, remaining } = formatTools(currentMsg.value.tools || [], currentMsg.value.messageContent);
-
-          currentMsg.value.tools = tools;
-          currentMsg.value.messageContent = remaining;
-
-          break;
-        }
-
-        break;
+        // The UI tools, and the frames that could not be read
+        addAnswer(data);
       }
 
       break;
@@ -898,7 +1027,7 @@ export function useChatMessageComposable(
       source:         MessageInternalSource.Error,
     };
 
-    addMessage(errorMessage);
+    addMessage(errorMessage, currentMsg.value.completed === false ? currentMsg.value.id : undefined);
 
     Notifications.message().send(store, storage, errorMessage);
   }

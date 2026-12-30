@@ -8,6 +8,7 @@ import {
   ToolCall,
   ToolsConfig,
   ChatUsage,
+  Role,
 } from '../types';
 import { Settings } from '../pages/settings/types';
 import { buildMessageFromHistoryMessage } from '../utils/format';
@@ -385,6 +386,19 @@ export function useAIAgentApiComposable(agents?: ComputedRef<Agent[]>) {
     }
   }
 
+  /**
+   * Released AI agents return rows with only thoughts, which are empty without them
+   */
+  function hasContent(message: Message) {
+    return message.role !== Role.Assistant ||
+      !!message.messageContent ||
+      !!message.tools?.length ||
+      !!message.relatedResourcesActions?.length ||
+      !!message.sourceLinks?.length ||
+      !!message.confirmation ||
+      !!message.stopType;
+  }
+
   async function fetchMessages(chatId: string): Promise<Message[]> {
     try {
       const data = await fetch(`${ apiPath }/chats/${ chatId }/messages`);
@@ -397,7 +411,9 @@ export function useAIAgentApiComposable(agents?: ComputedRef<Agent[]>) {
 
       const messages = await data.json() as HistoryChatMessage[];
 
-      return messages.map((msg) => buildMessageFromHistoryMessage(t, msg, agents?.value || []));
+      return messages
+        .map((msg) => buildMessageFromHistoryMessage(t, msg, agents?.value || []))
+        .filter(hasContent);
     } catch (err) {
       error('Failed to fetch messages:', err);
 
