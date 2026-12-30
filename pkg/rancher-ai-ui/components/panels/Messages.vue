@@ -13,6 +13,7 @@ import {
 } from '../../types';
 import { formatMessageContent } from '../../utils/format';
 import MessageComponent from '../message/index.vue';
+import ChatEvent from '../message/ChatEvent.vue';
 import Welcome from '../message/template/Welcome.vue';
 import NoPermission from '../message/template/NoPermissions.vue';
 import SystemMessage from '../message/template/SystemMessage.vue';
@@ -168,7 +169,10 @@ function handleMessageScroll() {
   }
 
   const viewportHeight = messagesView.value?.clientHeight || FALLBACK_VIEWPORT_HEIGHT;
-  const lastRequestHeight = (lastUserMessageContainer.value?.clientHeight || 0) + (lastMessageContainer.value?.clientHeight || 0);
+  // From the top of the last user request to the bottom of the response, including the events in between
+  const lastContainer = lastMessageContainer.value;
+  const firstContainer = lastUserMessageContainer.value || lastContainer;
+  const lastRequestHeight = (lastContainer?.offsetTop || 0) + (lastContainer?.clientHeight || 0) - (firstContainer?.offsetTop || 0);
 
   // The auto-scroll setting is disabled here.
   // Scroll to the bottom until the (last user request + the first part of the assistant's response) is visible.
@@ -189,13 +193,16 @@ const {
   () => props.layout
 );
 
+function hasBubble(message: Message) {
+  return !!(message.messageContent ||
+    message.thinkingContent ||
+    message.confirmation ||
+    message.templateContent);
+}
+
 const formattedMessages = computed<FormattedMessage[]>(() => {
   return [...props.messages]
-    .filter((m) => m.messageContent ||
-      m.thinkingContent ||
-      m.confirmation ||
-      m.templateContent
-    )
+    .filter((m) => hasBubble(m) || m.events?.length)
     .map((m) => ({
       ...m,
       formattedMessageContent:  m.role === Role.Assistant || !!m.summaryContent ? formatMessageContent(m.messageContent || '') : m.messageContent,
@@ -260,6 +267,17 @@ watch(
   (container) => setupObserver(container)
 );
 
+// The events are outside of the observed message container
+watch(
+  () => props.messages[props.messages.length - 1]?.events?.length,
+  (count) => {
+    if (count) {
+      handleMessageScroll();
+    }
+  },
+  { flush: 'post' }
+);
+
 onBeforeUnmount(() => {
   // Cleanup observer
   if (lastMessageObserver.value) {
@@ -279,6 +297,14 @@ onBeforeUnmount(() => {
       v-for="(message, i) in formattedMessages"
       :key="i"
     >
+      <ChatEvent
+        v-for="event in message.events"
+        :key="event.id"
+        :class="{ 'disabled-panel': props.disabled }"
+        :event="event"
+        :agents="props.agents"
+        :message-completed="message.completed"
+      />
       <component
         :is="getMessageTemplate(message.templateContent?.component)"
         v-if="!!message.templateContent"
@@ -300,7 +326,7 @@ onBeforeUnmount(() => {
         @collapse="keepScrollingToBottom"
       />
       <MessageComponent
-        v-else
+        v-else-if="hasBubble(message)"
         :ref="containerRef(formattedMessages.length, i)"
         :data-testid="`rancher-ai-ui-chat-message-box-${ message.id }`"
         :data-teststatus="`rancher-ai-ui-chat-message-status-${ message.id }-${ message.completed ? 'completed' : 'inprogress' }`"

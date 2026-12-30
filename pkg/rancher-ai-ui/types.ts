@@ -278,6 +278,26 @@ export const enum PlanningStopType {
 
 export type SourceLinkItem = { key?: string; label?: string; value: string; } | string;
 
+export const enum ChatEventType {
+  Agent = 'agent',
+  Tool = 'tool',
+  UITools = 'ui-tools',
+}
+
+/**
+ * A step of the work on a request, sent by the AI agent with the processing-subagent tags.
+ */
+export interface ChatEvent {
+  id: string;
+  type: ChatEventType;
+  name: string;
+  query?: string;
+  tool?: string;
+  startedAt: string;
+  durationMs?: number;
+  tokens?: number;
+}
+
 export interface Message {
   id?: number | string;
   role: Role;
@@ -294,6 +314,7 @@ export interface Message {
   showThinking?: boolean;
   showCompleteMessage?: boolean;
   tools?: ToolCall[];
+  events?: ChatEvent[];
   actions?: MessageAction[];
   relatedResourcesActions?: MessageAction[];
   confirmation?: MessageConfirmation;
@@ -351,9 +372,9 @@ export const enum McpTokenRefreshResponse {
   Confirm = 'token_refresh_confirmed',
 }
 
-export interface SubAgentProcessingMetadata {
+// Released AI agents only send the name and the query
+export interface SubAgentProcessingMetadata extends Partial<ChatEvent> {
   name: string;
-  query?: string;
 }
 
 export interface AgentMetadata {

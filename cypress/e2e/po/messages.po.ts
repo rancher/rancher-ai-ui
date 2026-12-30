@@ -1,5 +1,6 @@
 import ComponentPo from '@rancher/cypress/e2e/po/components/component.po';
 import { MessagePo, ErrorMessagePo } from '@/cypress/e2e/po/message.po';
+import ChatEventPo from '@/cypress/e2e/po/chat-event.po';
 
 export default class MessagesPo extends ComponentPo {
   constructor() {
@@ -86,6 +87,14 @@ export default class MessagesPo extends ComponentPo {
 
   getMessage(id: string | number) {
     return new MessagePo(id.toString());
+  }
+
+  getEvents() {
+    return this.self().find('[data-testid^="rancher-ai-ui-chat-event-"]');
+  }
+
+  getEvent(id: string) {
+    return new ChatEventPo(id);
   }
 
   getErrorMessage(index: number) {

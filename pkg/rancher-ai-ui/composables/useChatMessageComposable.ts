@@ -10,6 +10,7 @@ import {
   Agent,
   AgentSelectionMode,
   ChatError,
+  ChatEvent,
   ChatMetadata,
   ChatUsage,
   ConfirmationResponse,
@@ -671,6 +672,14 @@ export function useChatMessageComposable(
       if (data.startsWith(Tag.ProcessingSubagentInitStart) && data.endsWith(Tag.ProcessingSubagentInitEnd)) {
         const metadata = formatSubAgentProcessingMetadata(data);
 
+        if (metadata?.id) {
+          if (!currentMsg.value.events) {
+            currentMsg.value.events = [];
+          }
+          currentMsg.value.events.push(metadata as ChatEvent);
+          break;
+        }
+
         const agent = agents.value.find((a) => a.name === metadata?.name);
 
         const agentName = agent?.displayName || metadata?.name;
@@ -685,6 +694,12 @@ export function useChatMessageComposable(
       }
 
       if (data.startsWith(Tag.ProcessingSubagentCompleteStart) && data.endsWith(Tag.ProcessingSubagentCompleteEnd)) {
+        const metadata = formatSubAgentProcessingMetadata(data);
+        const chatEvent = currentMsg.value.events?.find((e) => e.id === metadata?.id);
+
+        if (chatEvent) {
+          Object.assign(chatEvent, metadata);
+        }
         break;
       }
 

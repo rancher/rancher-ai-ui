@@ -137,7 +137,10 @@ export function formatAgentMetadata(data: string): Partial<AgentMetadata> | null
 }
 
 export function formatSubAgentProcessingMetadata(data: string): SubAgentProcessingMetadata | null {
-  const cleaned = data.replaceAll(Tag.ProcessingSubagentInitStart, '').replaceAll(Tag.ProcessingSubagentInitEnd, '').trim();
+  const cleaned = data
+    .replaceAll(Tag.ProcessingSubagentInitStart, '').replaceAll(Tag.ProcessingSubagentInitEnd, '')
+    .replaceAll(Tag.ProcessingSubagentCompleteStart, '').replaceAll(Tag.ProcessingSubagentCompleteEnd, '')
+    .trim();
 
   try {
     const parsed = JSON.parse(cleaned);
