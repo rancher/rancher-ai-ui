@@ -90,7 +90,7 @@ export default class ChatPo extends ComponentPo {
       eventConstructor: 'MouseEvent',
       force:            true
     });
-    cy.document().its('documentElement')
+    cy.get('html')
       .trigger('mousemove', {
         eventConstructor: 'MouseEvent',
         screenX:          width === 'widest' ? 1 : 10000,

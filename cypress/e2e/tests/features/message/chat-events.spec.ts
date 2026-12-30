@@ -792,11 +792,6 @@ describe('Chat Events', () => {
         frame: plan('in_progress'),
         check: () => chat.getMessage(2).planning().self().should('exist')
       },
-      {
-        name:  'a confirmation',
-        frame: confirmation,
-        check: () => chat.getMessage(2).confirmButton().should('exist')
-      },
     ].forEach(({ name, frame, check }) => {
       it(`It should end a phase without its closing tag at ${ name }, and show the text after it in the answer`, () => {
         receiveFromAgent(['<message>', '<think>', 'I will list them.']);
@@ -815,6 +810,37 @@ describe('Chat Events', () => {
         panel.haveNoThinking('I will list them.');
         panel.getText('One pod.').should('exist');
       });
+    });
+
+    it('It should end a phase without its closing tag at a confirmation, and show the answer in the next message', () => {
+      sendSimulatedRequest(chat);
+
+      receiveFromAgent(['<message>', '<think>', 'I will scale it.']);
+      thinking.running().should('exist');
+
+      receiveFromAgent([confirmation]);
+      thinking.running().should('not.exist');
+      thinking.duration().should('not.exist');
+      chat.getMessage(3).confirmButton().should('exist');
+
+      receiveFromAgent(['</message>']);
+      chat.getMessage(3).isCompleted();
+      chat.getMessage(3).confirmButton().click();
+      cy.get('@wsSend').should('have.been.calledTwice');
+
+      receiveFromAgent(['<message>', start(agentEvent), 'Scaled.', '</message>']);
+      chat.getMessage(4).isCompleted();
+      thinking.duration().should('not.exist');
+      thinking.toggle().click({ scrollBehavior: 'center' });
+      thinking.thoughts().should('have.text', 'I will scale it.');
+      panel.getThinkingEvents().should('have.length', 1);
+      panel.haveNoThinking('I will scale it.');
+      panel.areInOrder(
+        () => thinking.self(),
+        () => chat.getMessage(3).self().find('.chat-message'),
+        () => panel.getEvent('e1').self(),
+        () => panel.getText('Scaled.')
+      );
     });
 
     [
