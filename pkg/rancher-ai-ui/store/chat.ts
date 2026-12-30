@@ -88,6 +88,11 @@ const getters = {
       return state.chats[chatId]?.processingState;
     }
 
+    // The user signed in, and the agent did not open the response with the answer yet
+    if (state.chats[chatId]?.processingState?.phase === MessagePhase.ResumingAgent) {
+      return state.chats[chatId].processingState;
+    }
+
     return { phase: MessagePhase.Idle };
   },
   planningState: (state: State) => (chatId: string) => {

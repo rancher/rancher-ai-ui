@@ -110,7 +110,7 @@ function stubWebSocketSend() {
  *   the response is closed right after the request, and nothing follows a cancel.
  *
  * if agent is 'released' (v1.2.0)
- *   the response is held open until the request is canceled.
+ *   the response is held open until the request is canceled. After a sign-in it stays open: the test delivers the rest of it.
  *
  * The first answer is consumed here, as the waiting agent does. A second one would reach the agent as a prompt.
  * All the answers are stored on the window for later access.
@@ -149,7 +149,7 @@ function simulateAgentAwaitingAuthentication(agent: 'current' | 'released' = 'cu
         if (awaitingAuthentication) {
           awaitingAuthentication = false;
 
-          if (heldMessageEnd) {
+          if (heldMessageEnd && value === McpAuthenticationResponse.Cancel) {
             onmessage.call(ws, heldMessageEnd);
             heldMessageEnd = null;
           }
@@ -447,7 +447,7 @@ describe('Multi Agent OAuth2 Authentication', () => {
     chat.console().sendButton().should('exist');
   }
 
-  function checkNewMessageIsAnswered() {
+  function checkNewMessageIsAnswered(messageId = 5) {
     chat.messagesPanel().processingState('Awaiting authentication').should('not.exist');
     chat.console().stopButton().should('not.exist');
 
@@ -455,9 +455,9 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
     chat.sendMessage('New message.');
 
-    chat.getMessage(5).containsText('New message.');
+    chat.getMessage(messageId).containsText('New message.');
 
-    const responseMessage = chat.getMessage(6);
+    const responseMessage = chat.getMessage(messageId + 1);
 
     responseMessage.containsText('Response to the new message.');
     responseMessage.isCompleted();
@@ -556,8 +556,11 @@ describe('Multi Agent OAuth2 Authentication', () => {
 
     authRequestMessage.isCanceled();
 
-    // Everything is available again once the request has ended
-    cancelRunningButton().should('be.enabled');
+    // The plan is over with its sign-in
+    cancelRunningButton().should('not.exist');
+    chat.getMessage(5).planning().status().contains('Canceled');
+
+    // Everything else is available again once the request has ended
     editButton().should('exist');
     resendButton().should('exist');
 
@@ -590,13 +593,61 @@ describe('Multi Agent OAuth2 Authentication', () => {
     cy.window().its('testAuthenticationAnswers').should('deep.equal', []);
   });
 
+  it('It should continue in the same message after the sign-in - released agent', () => {
+    stubOauth2Popup('success');
+    simulateAgentAwaitingAuthentication('released');
+
+    const authRequestMessage = requestAuthentication();
+
+    checkLocked();
+
+    authRequestMessage.confirmButton().click();
+
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', [McpAuthenticationResponse.Continue]);
+
+    receiveFromAgent(['The sum is 5.', '</message>']);
+
+    const responseMessage = chat.getMessage(3);
+
+    responseMessage.containsText('The sum is 5.');
+    responseMessage.isCompleted();
+
+    checkNewMessageIsAnswered();
+  });
+
+  it('It should end the authentication request without an answer when the authentication fails on the agent side', () => {
+    simulateAgentAwaitingAuthentication();
+
+    const authRequestMessage = requestAuthentication();
+
+    checkLocked();
+
+    receiveFromAgent([
+      '<message>',
+      '<auth-error>{"message": "OAuth2 authentication failed"}</auth-error>',
+      '</message>'
+    ]);
+
+    // The message 5 is the response opened for the error
+    chat.getMessage(6).containsTextValue('OAuth2 authentication failed');
+
+    authRequestMessage.isCanceled();
+    authRequestMessage.confirmButton().should('not.exist');
+    authRequestMessage.cancelButton().should('not.exist');
+
+    checkNewMessageIsAnswered(7);
+
+    cy.window().its('testAuthenticationAnswers').should('deep.equal', []);
+  });
+
   ([
-    ['blocked by the browser', 'blocked'],
-    ['closed without signing in', 'failure'],
-  ] as const).forEach(([description, result]) => {
-    it(`It should cancel the authentication request once when the window is ${ description }`, () => {
+    ['blocked by the browser', 'blocked', 'current'],
+    ['blocked by the browser', 'blocked', 'released'],
+    ['closed without signing in', 'failure', 'current'],
+  ] as const).forEach(([description, result, agent]) => {
+    it(`It should cancel the authentication request once when the window is ${ description } - ${ agent } agent`, () => {
       stubOauth2Popup(result);
-      simulateAgentAwaitingAuthentication();
+      simulateAgentAwaitingAuthentication(agent);
 
       const authRequestMessage = requestAuthentication();
 
