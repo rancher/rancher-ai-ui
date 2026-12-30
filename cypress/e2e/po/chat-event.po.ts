@@ -41,7 +41,8 @@ export default class ChatEventPo extends ComponentPo {
     return this.self().should(($event) => {
       const event = $event[0];
 
-      event.scrollIntoView({ block: 'center' });
+      // At the bottom of the panel: a sticky plan card stays at the top, and can reach the center of a small panel
+      event.scrollIntoView({ block: 'end' });
 
       const { left, top, bottom } = event.getBoundingClientRect();
 

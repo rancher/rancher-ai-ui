@@ -12,7 +12,12 @@ function receiveFromAgent(chunks: string[]) {
     const ws = getSocket(win);
 
     for (const data of chunks) {
-      await ws.onmessage(new MessageEvent('message', { data }));
+      const event = new MessageEvent('message', { data });
+
+      // The chat answers on the socket of the event, e.g. after a sign-in
+      Object.defineProperty(event, 'target', { value: ws });
+
+      await ws.onmessage(event);
     }
   });
 }
