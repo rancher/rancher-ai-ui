@@ -9,6 +9,7 @@ import {
   ActionType,
   Agent,
   AgentSelectionMode,
+  AgentState,
   ChatError,
   ChatMetadata,
   ChatUsage,
@@ -50,10 +51,13 @@ import {
   formatStopMessage,
   formatPlanning
 } from '../utils/format';
+import { extractMessageText } from '../utils/label';
 import { validateUrl } from '../utils/url';
+import { isPendingAuthenticationRequest } from '../utils/validator';
 import { downloadFile } from '@shell/utils/download';
 import { useContextComposable } from './useContextComposable';
 import { useAIAgentApiComposable } from './useAIAgentApiComposable';
+import { useInputComposable } from './useInputComposable';
 import { useToolsComposable } from './useToolsComposable';
 import { useLocalStorageComposable } from './useLocalStorageComposable';
 import AuthenticationHandler from '../handlers/authentication';
@@ -63,8 +67,13 @@ const EXPAND_THINKING = false;
 
 const MAX_MESSAGES_BEFORE_RECOMMENDATION = 5;
 
+const AGENT_NEEDS_OAUTH2 = 'needs_oauth2';
+
 // Shared across the chat panel mounts: the websocket outlives the panel and keeps calling the handlers of the instance that opened it
 const chatUsage = ref<ChatUsage | null>(null);
+
+// The connection which can't take a prompt yet, as the agent may open the chat with a sign-in, and the prompt waiting for it
+let opening: { ws: WebSocket; prompt?: string | Message } | null = null;
 
 /**
  * Composable for managing chat messages within the AI chat.
@@ -89,6 +98,7 @@ export function useChatMessageComposable(
   const storage = useLocalStorageComposable();
   const { selectContext, selectedContext } = useContextComposable();
   const { toolsSelector } = useToolsComposable();
+  const { updateInput } = useInputComposable();
   const { refreshMcpAuthenticationToken, fetchUIToolsCalls, fetchChatUsage } = useAIAgentApiComposable();
 
   const principal = store.getters['rancher/byId'](NORMAN.PRINCIPAL, store.getters['auth/principalId']) || {};
@@ -103,7 +113,13 @@ export function useChatMessageComposable(
 
   const messageBox = computed(() => store.getters['rancher-ai-ui/chat/messageBox'](chatId));
   const messages = computed(() => Object.values(store.getters['rancher-ai-ui/chat/messages'](chatId)) as Message[]);
+  const processingState = computed(() => store.getters['rancher-ai-ui/chat/processingState'](chatId));
   const pendingResponse = computed(() => {
+    // The response is paused while the user answers a request (e.g. an OAuth2 authentication): it can't be stopped
+    if (processingState.value?.phase === MessagePhase.AwaitingConfirmation) {
+      return null;
+    }
+
     // Find the last user message index, iterating from end
     let lastUserMessageIndex = -1;
 
@@ -135,7 +151,6 @@ export function useChatMessageComposable(
 
   const error = computed(() => store.getters['rancher-ai-ui/chat/error'](chatId));
 
-  const processingState = computed(() => store.getters['rancher-ai-ui/chat/processingState'](chatId));
   const planningState = computed<MessagePlanning | null>(() => store.getters['rancher-ai-ui/chat/planningState'](chatId));
 
   const pendingPlanning = computed(() => {
@@ -172,7 +187,7 @@ export function useChatMessageComposable(
     });
   };
 
-  function wsSend(ws: WebSocket, value: string) {
+  function wsSend(ws: WebSocket | null, value: string) {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       return;
     }
@@ -180,7 +195,40 @@ export function useChatMessageComposable(
     ws.send(value);
   }
 
+  function stagePrompt(prompt: string | Message) {
+    updateInput(typeof prompt === 'string' ? prompt : extractMessageText(prompt));
+  }
+
   function sendMessage(msg: string | Message, ws: WebSocket) {
+    if ((msg as Message)?.source === MessageInternalSource.MessageBox) {
+      clearMessageBox();
+    }
+
+    if (opening?.ws !== ws) {
+      sendPrompt(msg, ws);
+    } else if (opening.prompt) {
+      stagePrompt(msg);
+    } else {
+      opening.prompt = msg;
+    }
+  }
+
+  function endOpening() {
+    // The prompt of a lost connection is handled when it closes
+    if (opening?.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    const { ws, prompt } = opening;
+
+    opening = null;
+
+    if (prompt) {
+      sendPrompt(prompt, ws);
+    }
+  }
+
+  function sendPrompt(msg: string | Message, ws: WebSocket) {
     let role = Role.User;
 
     let summaryContent = '';
@@ -221,10 +269,6 @@ export function useChatMessageComposable(
       contextContent,
       source
     });
-
-    if (source === MessageInternalSource.MessageBox) {
-      clearMessageBox();
-    }
 
     setProcessingState({ phase: MessagePhase.Processing });
   }
@@ -393,62 +437,123 @@ export function useChatMessageComposable(
   }
 
   async function ensureAgentMcpAuthenticationRequest(ws: WebSocket, agents: Agent[], metadata: McpAuthenticationRequest) {
-    const agent = agents.find((a) => a.name === metadata?.agent);
+    // The agents may not be loaded yet when the chat opens
+    const agent = agents.find((a) => a.name === metadata.agent) || { displayName: metadata.agent };
 
-    if (agent) {
-      const content = {
-        agent,
-        message: t('ai.message.system.agentTokenRefresh.info', {}, true)
-      };
-      const actions = [
-        {
-          label:  t('ai.message.system.agentTokenRefresh.actions.confirm'),
-          type:   ActionType.Button,
-          action: () => {
-            AuthenticationHandler.createOauth2AuthenticationRequest(
-              metadata,
-              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Continue, MessagePhase.ResumingAgent),
-              () => resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle)
-            );
+    const content = {
+      agent,
+      message: t('ai.message.system.agentTokenRefresh.info', {}, true)
+    };
+    const actions = [
+      {
+        label:  t('ai.message.system.agentTokenRefresh.actions.confirm'),
+        type:   ActionType.Button,
+        action: () => {
+          AuthenticationHandler.createOauth2AuthenticationRequest(
+            metadata,
+            () => resolveOauth2Authentication(ws, request, McpAuthenticationResponse.Continue),
+            () => resolveOauth2Authentication(ws, request, McpAuthenticationResponse.Cancel)
+          );
 
-            return {
-              label:  t('ai.message.system.agentTokenRefresh.results.confirm', {}, true),
-              status: ConfirmationStatus.Confirmed,
-              icon:   'icon-checkmark'
-            };
-          },
+          // Already canceled when the browser blocks the popup
+          return request.confirmation || {
+            label:  t('ai.message.system.agentTokenRefresh.results.confirm', {}, true),
+            status: ConfirmationStatus.Confirmed,
+            icon:   'icon-checkmark'
+          };
         },
-        {
-          label:  t('ai.message.system.agentTokenRefresh.actions.dismiss'),
-          type:   ActionType.Button,
-          action: () => {
-            resolveOauth2Authentication(ws, McpAuthenticationResponse.Cancel, MessagePhase.Idle);
+      },
+      {
+        label:  t('ai.message.system.agentTokenRefresh.actions.dismiss'),
+        type:   ActionType.Button,
+        action: () => {
+          resolveOauth2Authentication(ws, request, McpAuthenticationResponse.Cancel);
 
-            return {
-              label:   t('ai.message.system.agentTokenRefresh.results.dismiss', {}, true),
-              status:  ConfirmationStatus.Canceled,
-              icon:    'icon-close'
-            };
-          },
-        }
-      ];
+          return request.confirmation;
+        },
+      }
+    ];
 
-      const message = buildSystemMessage({
+    const message = {
+      ...buildSystemMessage({
         component: MessageTemplateComponent.McpAuthenticationRequest,
         content,
         actions
-      });
+      }),
+      completed: false // until the request is answered
+    };
 
-      await addMessage(message);
+    const request = getMessage(await addMessage(message));
 
-      Notifications.message().send(store, storage, message);
+    Notifications.message().send(store, storage, message);
+  }
+
+  /**
+   * Ends an OAuth2 request with its only answer: the agent would take a second one as a new prompt.
+   */
+  function resolveOauth2Authentication(ws: WebSocket | null, request: Message, response: McpAuthenticationResponse) {
+    if (request.completed) {
+      return;
+    }
+
+    const isCanceled = response === McpAuthenticationResponse.Cancel;
+
+    request.completed = true;
+
+    if (isCanceled) {
+      request.confirmation = {
+        label:  t('ai.message.system.agentTokenRefresh.results.dismiss', {}, true),
+        status: ConfirmationStatus.Canceled,
+        icon:   'icon-close'
+      };
+    }
+
+    wsSend(ws, response);
+
+    setProcessingState({ phase: isCanceled ? MessagePhase.Idle : MessagePhase.ResumingAgent });
+
+    if (isCanceled) {
+      endPlanning(MessagePlanningStatus.Canceled);
+
+      if (ws) {
+        endOpening();
+      }
     }
   }
 
-  function resolveOauth2Authentication(ws: WebSocket, response: McpAuthenticationResponse, nextPhase: MessagePhase) {
-    wsSend(ws, response);
+  /**
+   * Ends the pending OAuth2 requests when the agent no longer waits for an answer, including the ones never opened by the user.
+   */
+  function endPendingAuthenticationRequests() {
+    messages.value
+      .filter(isPendingAuthenticationRequest)
+      .forEach((request) => resolveOauth2Authentication(null, request, McpAuthenticationResponse.Cancel));
 
-    setProcessingState({ phase: nextPhase });
+    AuthenticationHandler.abortPendingRequests();
+  }
+
+  /**
+   * Ends a plan which is not over: the agent does not update the plans whose sign-in is canceled or fails.
+   */
+  function endPlanning(status: MessagePlanningStatus) {
+    if (!planningState.value || !pendingPlanning.value) {
+      return;
+    }
+
+    const { messageId } = planningState.value;
+
+    setPlanningState({
+      ...planningState.value,
+      status
+    });
+
+    updateMessage({
+      id:              messageId,
+      planningContent: {
+        ...getMessage(String(messageId))?.planningContent,
+        status
+      }
+    });
   }
 
   async function notifyPreferencesUpdate({ key, value }: { key: string, value: any }) {
@@ -470,6 +575,11 @@ export function useChatMessageComposable(
   // TODO: Consider to receice single step notifications directly from the agent instead of aggregating them in the plan message
   // This would allow the UI to show notifications for individual steps as they happen, for instance when a step fails or requires user input.
   function shouldNotifyMessage() {
+    // The sign-in request was already notified when it arrived
+    if (messages.value.some(isPendingAuthenticationRequest)) {
+      return false;
+    }
+
     // The error was already notified when it arrived
     if (messages.value[messages.value.length - 1]?.source === MessageInternalSource.Error) {
       return false;
@@ -497,7 +607,9 @@ export function useChatMessageComposable(
       return;
     }
 
-    // A message is in the message box, send it immediately when WS connection is established
+    opening = { ws };
+
+    // A message is in the message box, send it as soon as the connection can take it
     if (messageBox.value) {
       sendMessage(messageBox.value, ws);
     }
@@ -506,11 +618,20 @@ export function useChatMessageComposable(
   async function onmessage(event: MessageEvent) {
     const ws = event.target as WebSocket;
     const data = event.data;
+    const metadata = formatChatMetadata(data);
+
+    // The agent opens the chat with a sign-in, otherwise the connection can take a prompt
+    if (metadata && !isOpeningWithAuthentication(metadata)) {
+      endOpening();
+    }
 
     if (!isChatInitialized.value) {
       try {
         processChatErrors(data);
-        processChatMetadata(data);
+
+        if (metadata) {
+          store.commit('rancher-ai-ui/chat/setMetadata', metadata);
+        }
 
         await ensureWelcomeMessage();
 
@@ -530,7 +651,7 @@ export function useChatMessageComposable(
           },
         });
       }
-    } else {
+    } else if (!metadata) {
       try {
         await processMessageData(ws, data);
       } catch (err) {
@@ -544,9 +665,18 @@ export function useChatMessageComposable(
       currentMsg.value.completed = true;
     }
 
-    AuthenticationHandler.abortPendingRequests();
+    endPendingAuthenticationRequests();
+
+    // A prompt never sent is not sent by itself on a later connection
+    const unsentPrompt = opening?.prompt || messageBox.value;
+
+    if (unsentPrompt) {
+      stagePrompt(unsentPrompt);
+    }
 
     clearMessageBox();
+
+    opening = null;
 
     setProcessingState({ phase: MessagePhase.Idle });
   }
@@ -559,12 +689,10 @@ export function useChatMessageComposable(
     }
   }
 
-  function processChatMetadata(data: string) {
-    const metadata = formatChatMetadata(data);
+  function isOpeningWithAuthentication(metadata: ChatMetadata) {
+    const activeAgents = (metadata.agents || []).filter((agent) => agent.status === AgentState.Active);
 
-    if (metadata) {
-      store.commit('rancher-ai-ui/chat/setMetadata', metadata);
-    }
+    return activeAgents.length === 1 && activeAgents[0].description === AGENT_NEEDS_OAUTH2;
   }
 
   async function ensureWelcomeMessage() {
@@ -664,6 +792,10 @@ export function useChatMessageComposable(
         Notifications.message().send(store, storage, currentMsg.value, planningState.value);
       }
 
+      if (!messages.value.some(isPendingAuthenticationRequest)) {
+        endOpening();
+      }
+
       break;
     default:
       setProcessingState({ phase: MessagePhase.GeneratingResponse });
@@ -701,6 +833,10 @@ export function useChatMessageComposable(
         const metadata = formatMcpAuthenticationRequest(data);
 
         if (!metadata || !validateUrl(metadata.url)) {
+          // The agent waits for an answer even if the request can't be shown
+          wsSend(ws, McpAuthenticationResponse.Cancel);
+          endPlanning(MessagePlanningStatus.Canceled);
+
           throw {
             message: t('ai.error.oauth2.invalidMetadata'),
             key:     'message'
@@ -708,11 +844,6 @@ export function useChatMessageComposable(
         }
 
         await ensureAgentMcpAuthenticationRequest(ws, agents.value, metadata);
-
-        setProcessingState({
-          phase: MessagePhase.AwaitingConfirmation,
-          label: t('ai.processing.label.authenticationRequired')
-        });
 
         break;
       }
@@ -860,6 +991,15 @@ export function useChatMessageComposable(
 
         if (data.startsWith(Tag.AuthenticationErrorStart) && data.endsWith(Tag.AuthenticationErrorEnd)) {
           const err = formatAuthenticationErrorMessage(data);
+
+          // A message queued during the request is not sent by itself
+          if (messageBox.value && messages.value.some(isPendingAuthenticationRequest)) {
+            stagePrompt(messageBox.value);
+            clearMessageBox();
+          }
+
+          endPlanning(MessagePlanningStatus.Failed);
+          endPendingAuthenticationRequests();
 
           throw {
             message: err.message,

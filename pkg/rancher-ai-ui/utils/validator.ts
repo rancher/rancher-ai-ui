@@ -1,3 +1,4 @@
+import { Message, MessageTemplateComponent } from '../types';
 import { warn } from './log';
 
 /**
@@ -25,4 +26,11 @@ export function validateActionResource(value: any): boolean {
   }
 
   return true;
+}
+
+/**
+ * Checks if a message is an OAuth2 authentication request which is still waiting for its answer.
+ */
+export function isPendingAuthenticationRequest(message: Message): boolean {
+  return message.templateContent?.component === MessageTemplateComponent.McpAuthenticationRequest && !message.completed;
 }

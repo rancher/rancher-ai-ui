@@ -340,27 +340,33 @@ async function ensureReconnectionAndLoadChat(chatId: string | null) {
 }
 
 function ensureConnectionAndSendMessage(data: string | Message) {
+  const isFromHook = (data as Message)?.source === MessageInternalSource.MessageBox;
+
   if (!ws.value || ws.value.readyState !== WebSocket.OPEN) {
     setPhase(ConnectionPhase.Reconnecting);
 
-    const unwatch = watch(
-      () => ws.value,
-      (newWs) => {
-        if (newWs && newWs.readyState === WebSocket.OPEN) {
-          sendMessage(data, ws.value);
-          unwatch();
+    // The message box is sent by onopen
+    if (!isFromHook) {
+      const unwatch = watch(
+        () => ws.value,
+        (newWs) => {
+          if (newWs && newWs.readyState === WebSocket.OPEN) {
+            sendMessage(data, ws.value);
+            unwatch();
+          }
         }
-      }
-    );
+      );
+    }
 
     connect(chatMetadata.value.chatId);
   } else {
-    const isFromHook = (data as Message)?.source === MessageInternalSource.MessageBox;
+    const isResumingAgent = processingState.value?.phase === MessagePhase.ResumingAgent;
 
-    if (!!pendingResponse.value || !!pendingPlanningTask.value || (isFromHook && pendingPlanning.value)) {
+    if (!!pendingResponse.value || isResumingAgent || !!pendingPlanningTask.value || (isFromHook && pendingPlanning.value)) {
       /**
        * Stage the message to the console input because
        * - a response or planning is pending
+       * - the agent is resuming after an OAuth2 authentication
        * - a planning task is in progress
        * - a planning is awaiting confirmation
        *   note: in this case we allow the user to direct send a message from the console but block the messages from hook

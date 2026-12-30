@@ -44,7 +44,7 @@ function doAction(type: 'confirm' | 'cancel') {
     const confirmation = actions.value[type].action();
 
     emit('update:message', {
-      ...props.message,
+      id: props.message.id,
       confirmation
     });
   }

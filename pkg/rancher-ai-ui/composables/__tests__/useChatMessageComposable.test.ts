@@ -1,10 +1,15 @@
 import {
   describe, it, expect, beforeEach, afterEach, jest
 } from '@jest/globals';
-import { computed, defineComponent } from 'vue';
+import { computed, defineComponent, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import { MessageStopType, PlanningStopType, Role, Tag } from '../../types';
+import {
+  McpAuthenticationResponse, MessageInternalSource, MessagePhase, MessagePlanningStatus, MessageStopType, MessageTemplateComponent, PlanningStopType, Role, Tag
+} from '../../types';
 import { useChatMessageComposable } from '../useChatMessageComposable';
+import McpAuthenticationRequestMessage from '../../components/message/template/McpAuthenticationRequest.vue';
+import chatStore from '../../store/chat';
+import toolsConfig from '../../ui-tools.json';
 
 let mockStore: any;
 let mockComponent: any;
@@ -19,6 +24,13 @@ jest.mock('../../handlers/notification', () => ({
       send:  mockSendNotification,
       clear: jest.fn()
     })
+  }
+}));
+jest.mock('@components/RcButton/RcButton.vue', () => ({
+  __esModule: true,
+  default:    {
+    name:     'RcButton',
+    template: '<button><slot /></button>'
   }
 }));
 jest.mock('../../utils/log', () => ({
@@ -57,10 +69,13 @@ describe('useChatMessageComposable', () => {
     // Create fresh mockStore for each test
     mockStore = {
       getters: {
-        'rancher/byId':     jest.fn(),
-        'management/byId':  jest.fn(),
-        'auth/principalId': jest.fn(),
-        'i18n/t':           jest.fn(),
+        'rancher/byId':                     jest.fn(),
+        'management/byId':                  jest.fn(),
+        'auth/principalId':                 jest.fn(),
+        'i18n/t':                           jest.fn(),
+        'rancher-ai-ui/chat/messages':      jest.fn(() => ({})),
+        'rancher-ai-ui/chat/messageBox':    jest.fn(() => undefined),
+        'rancher-ai-ui/chat/planningState': jest.fn(() => null),
       },
       commit:   jest.fn(),
       dispatch: jest.fn()
@@ -695,8 +710,10 @@ describe('useChatMessageComposable', () => {
     });
   });
 
+  const chatMetadata = '<chat-metadata>{"chatId": "chat-1", "agents": [], "storageType": "memory"}</chat-metadata>';
+
   describe('function: wsSend', () => {
-    it('should send message when WebSocket is open', () => {
+    it('should send message when WebSocket is open', async() => {
       mockComponent = mount(createTestComponent());
 
       const mockWs = {
@@ -704,11 +721,15 @@ describe('useChatMessageComposable', () => {
         send:       jest.fn()
       } as any;
 
-      const { onopen } = mockComponent.vm;
+      const { onopen, onmessage } = mockComponent.vm;
 
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => 'Test message');
 
       onopen({ target: mockWs } as any);
+      await onmessage({
+        target: mockWs,
+        data:   chatMetadata
+      } as any);
 
       expect(mockWs.send).toHaveBeenCalled();
     });
@@ -757,7 +778,7 @@ describe('useChatMessageComposable', () => {
       expect(mockWs.send).not.toHaveBeenCalled();
     });
 
-    it('should send properly formatted message to WebSocket', () => {
+    it('should send properly formatted message to WebSocket', async() => {
       mockComponent = mount(createTestComponent());
 
       const mockWs = {
@@ -769,9 +790,13 @@ describe('useChatMessageComposable', () => {
 
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => messageBoxContent);
 
-      const { onopen } = mockComponent.vm;
+      const { onopen, onmessage } = mockComponent.vm;
 
       onopen({ target: mockWs } as any);
+      await onmessage({
+        target: mockWs,
+        data:   chatMetadata
+      } as any);
 
       expect(mockWs.send).toHaveBeenCalledWith(expect.any(String));
     });
@@ -884,14 +909,14 @@ describe('useChatMessageComposable', () => {
   });
 
   describe('function: onopen', () => {
-    it('should send message via WebSocket when messageBox has content', () => {
+    it('should send message via WebSocket when messageBox has content', async() => {
       const messageBoxContent = JSON.stringify({ messageContent: 'User query' });
 
       mockStore.getters['rancher-ai-ui/chat/messageBox'] = jest.fn(() => messageBoxContent);
       mockStore.dispatch.mockClear();
 
       mockComponent = mount(createTestComponent());
-      const { onopen } = mockComponent.vm;
+      const { onopen, onmessage } = mockComponent.vm;
 
       const mockWs = {
         readyState: WebSocket.OPEN,
@@ -900,6 +925,14 @@ describe('useChatMessageComposable', () => {
       } as any;
 
       onopen({ target: mockWs } as any);
+
+      // VERIFY: the prompt waits for the metadata, as the agent may open the chat with a sign-in
+      expect(mockWs.send).not.toHaveBeenCalled();
+
+      await onmessage({
+        target: mockWs,
+        data:   chatMetadata
+      } as any);
 
       // VERIFY: WebSocket send was called
       expect(mockWs.send).toHaveBeenCalled();
@@ -937,7 +970,7 @@ describe('useChatMessageComposable', () => {
       expect(mockStore.commit.mock.calls.length).toBe(0);
     });
 
-    it('should trigger store dispatch when messageBox exists', () => {
+    it('should trigger store dispatch when messageBox exists', async() => {
       const messageBoxContent = JSON.stringify({
         messageContent: 'What is Kubernetes?',
         role:           Role.User
@@ -947,7 +980,7 @@ describe('useChatMessageComposable', () => {
       mockStore.dispatch.mockClear();
 
       mockComponent = mount(createTestComponent());
-      const { onopen } = mockComponent.vm;
+      const { onopen, onmessage } = mockComponent.vm;
 
       const mockWs = {
         readyState: WebSocket.OPEN,
@@ -956,6 +989,10 @@ describe('useChatMessageComposable', () => {
       } as any;
 
       onopen({ target: mockWs } as any);
+      await onmessage({
+        target: mockWs,
+        data:   chatMetadata
+      } as any);
 
       // VERIFY: dispatch was called for sendUserInput
       expect(mockStore.dispatch).toHaveBeenCalledWith(
@@ -2389,6 +2426,555 @@ describe('useChatMessageComposable', () => {
         chatId:        'chat-1',
         planningState: null
       });
+    });
+  });
+
+  describe('OAuth2 authentication request', () => {
+    const chatStoreId = 'rancher-ai-ui/chat';
+    const awaitingAuthentication = {
+      phase: MessagePhase.AwaitingConfirmation,
+      label: 'ai.processing.label.authenticationRequired'
+    };
+    const authentication = (agent = 'math-agent') => `<authentication>{"type": "oauth2", "url": "https://idp.example/authorize", "agent": "${ agent }"}</authentication>`;
+    const plan = (first: string, second: string, status = 'in_progress') => `<plan>{"tasks": [{"task": "add 2 and 3", "additionalInfo": "", "status": "${ first }", "agent": "math-agent"}, {"task": "multiply 5 by 4", "additionalInfo": "", "status": "${ second }", "agent": "calculator-agent"}], "approval": false, "status": "${ status }", "awaitingInput": false}</plan>`;
+
+    const originalBroadcastChannel = (globalThis as any).BroadcastChannel;
+    const originalFetch = globalThis.fetch;
+
+    const toolsConfigMap = { data: { config: JSON.stringify(toolsConfig) } };
+
+    let ws: any;
+    let popup: any;
+    let channels: any[];
+    let vm: any;
+
+    const agents = ref<any[]>([]);
+
+    // The real store: the lock depends on how its getters combine the messages with the phase
+    function createStore() {
+      const {
+        state, getters, mutations, actions
+      } = chatStore.specifics as any;
+
+      return jest.requireActual<any>('vuex').createStore({
+        getters: {
+          'rancher/byId':     () => () => null,
+          'management/byId':  () => () => toolsConfigMap,
+          'auth/principalId': () => 'user',
+          'i18n/t':           () => (key: string) => key,
+        },
+        actions: { 'management/find': () => toolsConfigMap },
+        modules: {
+          [chatStoreId]: {
+            namespaced: true,
+            state,
+            getters,
+            mutations,
+            actions
+          }
+        }
+      });
+    }
+
+    function mountChat() {
+      mockComponent = mount(createTestComponent({ agents }));
+      vm = mockComponent.vm;
+    }
+
+    async function receive(...frames: string[]) {
+      for (const data of frames) {
+        await vm.onmessage({
+          data,
+          target: ws
+        } as unknown as MessageEvent);
+      }
+    }
+
+    async function startRequest(...frames: string[]) {
+      vm.sendMessage('add 2 and 3', ws);
+      await flushPromises();
+      ws.send.mockClear();
+
+      await receive(Tag.MessageStart, authentication(), ...frames);
+    }
+
+    const requests = () => vm.messages.filter((m: any) => m.templateContent?.component === MessageTemplateComponent.McpAuthenticationRequest);
+    const responses = () => vm.messages.filter((m: any) => m.role === Role.Assistant && m.messageContent).map((m: any) => m.messageContent);
+    const isLocked = () => vm.processingState.phase === MessagePhase.AwaitingConfirmation;
+    const answers = () => ws.send.mock.calls.map(([value]: any[]) => value);
+
+    // The real component, updating the real store: its result must not overwrite the one of the request
+    const renderRequest = (index = 0) => mount(McpAuthenticationRequestMessage, {
+      props:  {
+        message:            { ...requests()[index] },
+        'onUpdate:message': vm.updateMessage
+      },
+      global: {
+        mocks:      { t: (key: string) => key },
+        directives: {
+          'clean-html':    (el: HTMLElement, { value }: any) => {
+            el.innerHTML = value;
+          },
+          'clean-tooltip': {}
+        }
+      }
+    });
+
+    async function click(action: 'confirm' | 'cancel', index = 0) {
+      const wrapper = renderRequest(index);
+
+      await wrapper.find(`[data-testid="rancher-ai-ui-chat-message-confirmation-${ action }-button"]`).trigger('click');
+      wrapper.unmount();
+    }
+
+    function expectEnded(result: 'confirm' | 'dismiss', index = 0) {
+      const wrapper = renderRequest(index);
+
+      expect(wrapper.findAll('button')).toHaveLength(0);
+      expect(wrapper.text()).toContain(`ai.message.system.agentTokenRefresh.results.${ result }`);
+      expect(requests()[index].completed).toBe(true);
+      wrapper.unmount();
+    }
+
+    const signIn = () => channels[channels.length - 1].onmessage({ data: { type: 'oauth_success' } });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+
+      ws = {
+        readyState: WebSocket.OPEN,
+        send:       jest.fn()
+      };
+      popup = {
+        closed: false,
+        close:  jest.fn(() => {
+          popup.closed = true;
+        })
+      };
+      channels = [];
+      (globalThis as any).BroadcastChannel = jest.fn(() => {
+        const channel = { close: jest.fn() };
+
+        channels.push(channel);
+
+        return channel;
+      });
+      globalThis.fetch = jest.fn(() => Promise.resolve({
+        ok:   true,
+        json: () => Promise.resolve({})
+      })) as any;
+      jest.spyOn(window, 'open').mockImplementation(() => popup);
+
+      agents.value = [
+        {
+          name:        'math-agent',
+          displayName: 'Math'
+        },
+        {
+          name:        'calculator-agent',
+          displayName: 'Calculator'
+        }
+      ];
+
+      mockStore = createStore();
+      mockStore.commit(`${ chatStoreId }/setMetadata`, { chatId: 'chat-1' });
+      mountChat();
+    });
+
+    afterEach(() => {
+      mockComponent?.unmount();
+      mockComponent = null;
+
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+      (globalThis as any).BroadcastChannel = originalBroadcastChannel;
+      globalThis.fetch = originalFetch;
+    });
+
+    // The new AI agent closes the response right after the request, the released one only after the answer
+    describe.each([
+      ['closed right after the request', [Tag.MessageEnd], []],
+      ['closed after the answer', [], [Tag.MessageEnd]],
+    ])('with the response %s', (_order, beforeAnswer, afterAnswer) => {
+      it('should lock the chat, without a response to stop, until the user signs in', async() => {
+        await startRequest(...beforeAnswer);
+
+        expect(vm.processingState).toStrictEqual(awaitingAuthentication);
+        expect(vm.pendingResponse).toBeNull();
+
+        await click('confirm');
+
+        // The popup is open: the request is not answered yet
+        expect(vm.processingState).toStrictEqual(awaitingAuthentication);
+        expect(vm.pendingResponse).toBeNull();
+        expect(answers()).toStrictEqual([]);
+
+        signIn();
+
+        expect(isLocked()).toBe(false);
+        expect(answers()).toStrictEqual([McpAuthenticationResponse.Continue]);
+        expectEnded('confirm');
+      });
+
+      it('should unlock the chat for a new message when the user cancels', async() => {
+        await startRequest(...beforeAnswer);
+        await click('cancel');
+
+        expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+        expectEnded('dismiss');
+
+        await receive(...afterAnswer);
+
+        expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+        expect(vm.pendingResponse).toBeNull();
+        expect(responses()).toStrictEqual([]);
+
+        vm.sendMessage('hello', ws);
+        await flushPromises();
+        await receive(Tag.MessageStart, 'Hi, how can I help?', Tag.MessageEnd);
+
+        expect(responses()).toStrictEqual(['Hi, how can I help?']);
+        expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+      });
+
+      it('should cancel once when the browser blocks the popup', async() => {
+        jest.spyOn(window, 'open').mockReturnValue(null);
+
+        await startRequest(...beforeAnswer);
+        await click('confirm');
+        jest.advanceTimersByTime(2000);
+        await receive(...afterAnswer);
+
+        expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+        expect(isLocked()).toBe(false);
+        expectEnded('dismiss');
+      });
+
+      it('should cancel once when the popup is closed without signing in', async() => {
+        await startRequest(...beforeAnswer);
+        await click('confirm');
+
+        popup.closed = true;
+        jest.advanceTimersByTime(2000);
+        await receive(...afterAnswer);
+
+        expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+        expect(isLocked()).toBe(false);
+        expectEnded('dismiss');
+      });
+
+      it.each([
+        ['opened', true],
+        ['never opened', false],
+      ])('should end a request %s by the user, without an answer, when the connection is lost', async(_case, opened) => {
+        await startRequest(...beforeAnswer);
+
+        if (opened) {
+          await click('confirm');
+        }
+
+        ws.readyState = WebSocket.CLOSED;
+        vm.onclose();
+        jest.advanceTimersByTime(2000);
+
+        expect(answers()).toStrictEqual([]);
+        expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+        expect(vm.pendingResponse).toBeNull();
+        expectEnded('dismiss');
+      });
+    });
+
+    it('should cancel once when the popup channel fails', async() => {
+      await startRequest(Tag.MessageEnd);
+      await click('confirm');
+
+      channels[0].onmessageerror();
+      popup.closed = true;
+      jest.advanceTimersByTime(2000);
+
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+      expectEnded('dismiss');
+    });
+
+    it('should not cancel an answered request when the panel closes with the popup still open', async() => {
+      await startRequest(Tag.MessageEnd);
+      await click('confirm');
+      signIn();
+
+      mockComponent.unmount();
+      jest.advanceTimersByTime(2000);
+
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Continue]);
+    });
+
+    it('should cancel once when the panel closes during the sign-in', async() => {
+      await startRequest(Tag.MessageEnd);
+      await click('confirm');
+
+      mockComponent.unmount();
+      jest.advanceTimersByTime(2000);
+
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+    });
+
+    it('should keep a request never opened by the user pending when the panel is closed and opened again', async() => {
+      await startRequest(Tag.MessageEnd);
+
+      mockComponent.unmount();
+      mountChat();
+
+      expect(answers()).toStrictEqual([]);
+      expect(vm.processingState).toStrictEqual(awaitingAuthentication);
+
+      await click('cancel');
+
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+      expect(isLocked()).toBe(false);
+    });
+
+    it('should show the answer in a new response', async() => {
+      await startRequest(Tag.MessageEnd);
+      await click('confirm');
+      signIn();
+      await receive(
+        Tag.MessageStart,
+        '<processing-subagent-start>{"name": "math-agent", "query": "add 2 and 3"}</processing-subagent-start>',
+        '<processing-subagent-end>{"name": "math-agent", "query": "add 2 and 3"}</processing-subagent-end>',
+        'The sum is 5.'
+      );
+
+      expect(vm.pendingResponse?.messageContent).toBe('The sum is 5.');
+
+      await receive(Tag.MessageEnd);
+
+      expect(responses()).toStrictEqual(['The sum is 5.']);
+      expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+    });
+
+    it('should resume the same response when the agent left it open', async() => {
+      await startRequest();
+      await click('confirm');
+      signIn();
+
+      expect(vm.processingState).toStrictEqual({ phase: MessagePhase.ResumingAgent });
+      expect(vm.pendingResponse).not.toBeNull();
+
+      await receive('The sum is 5.', Tag.MessageEnd);
+
+      expect(responses()).toStrictEqual(['The sum is 5.']);
+      expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+    });
+
+    it('should lock each sign-in of a plan on its own', async() => {
+      await startRequest(Tag.MessageEnd);
+      await click('confirm');
+      signIn();
+
+      await receive(
+        Tag.MessageStart, plan('in_progress', 'pending'), 'sum is 5', plan('completed', 'pending'), Tag.MessageEnd,
+        Tag.MessageStart, authentication('calculator-agent'), Tag.MessageEnd
+      );
+
+      expect(vm.processingState).toStrictEqual(awaitingAuthentication);
+      expect(vm.pendingPlanningTask).toBe(false);
+      expectEnded('confirm', 0);
+
+      await click('confirm', 1);
+      signIn();
+
+      expect(isLocked()).toBe(false);
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Continue, McpAuthenticationResponse.Continue]);
+
+      await receive(
+        Tag.MessageStart, plan('completed', 'in_progress'), 'product is 20', plan('completed', 'completed', 'completed'), Tag.MessageEnd,
+        Tag.MessageStart, 'The final result is 20.', Tag.MessageEnd
+      );
+
+      expect(responses()).toContain('The final result is 20.');
+      expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+      expectEnded('confirm', 1);
+    });
+
+    describe('failed on the agent side', () => {
+      const authError = '<auth-error>{"message": "OAuth2 authentication failed"}</auth-error>';
+      const errors = () => vm.messages.filter((m: any) => m.source === MessageInternalSource.Error).map((m: any) => m.messageContent);
+
+      it.each([
+        ['never opened', false],
+        ['opened', true],
+      ])('should end a request %s by the user, without an answer', async(_case, opened) => {
+        await startRequest(Tag.MessageEnd);
+
+        if (opened) {
+          await click('confirm');
+        }
+
+        await receive(Tag.MessageStart, authError);
+
+        expect(isLocked()).toBe(false);
+        expectEnded('dismiss');
+
+        await receive(Tag.MessageEnd);
+        jest.advanceTimersByTime(2000);
+
+        expect(errors()).toStrictEqual(['ai.error.authentication OAuth2 authentication failed']);
+        expect(answers()).toStrictEqual([]);
+        expect(popup.closed).toBe(opened);
+        expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+
+        vm.sendMessage('hello', ws);
+        await flushPromises();
+        await receive(Tag.MessageStart, 'Hi, how can I help?', Tag.MessageEnd);
+
+        expect(responses()).toStrictEqual(['Hi, how can I help?']);
+      });
+    });
+
+    describe('of a plan', () => {
+      const planCard = (index = 0) => vm.messages.filter((m: any) => m.templateContent?.component === MessageTemplateComponent.Planning)[index]?.planningContent;
+
+      // The contract example 3.5, up to its second sign-in
+      async function startPlan() {
+        await startRequest(Tag.MessageEnd);
+        await click('confirm');
+        signIn();
+        await receive(
+          Tag.MessageStart, plan('in_progress', 'pending'), 'sum is 5', plan('completed', 'pending'), Tag.MessageEnd,
+          Tag.MessageStart, authentication('calculator-agent'), Tag.MessageEnd
+        );
+
+        expect(planCard().status).toBe(MessagePlanningStatus.InProgress);
+      }
+
+      async function expectOver(status: MessagePlanningStatus) {
+        expect(planCard().status).toBe(status);
+        expect(planCard().tasks).toHaveLength(2);
+
+        // A later plan gets its own card
+        vm.sendMessage('try again', ws);
+        await flushPromises();
+        await receive(Tag.MessageStart, plan('in_progress', 'pending'), Tag.MessageEnd);
+
+        expect(planCard(0).status).toBe(status);
+        expect(planCard(1)?.status).toBe(MessagePlanningStatus.InProgress);
+      }
+
+      it('should cancel the plan with its sign-in', async() => {
+        await startPlan();
+        await click('cancel', 1);
+
+        expect(vm.pendingPlanning).toBe(false);
+        await expectOver(MessagePlanningStatus.Canceled);
+      });
+
+      it('should cancel the plan when its request can not be shown', async() => {
+        await startPlan();
+        await click('confirm', 1);
+        signIn();
+        await receive(Tag.MessageStart, plan('completed', 'in_progress'), '<authentication>{"type": </authentication>', Tag.MessageEnd);
+
+        expect(vm.pendingPlanning).toBe(false);
+        await expectOver(MessagePlanningStatus.Canceled);
+      });
+
+      it.each([
+        ['pending', false],
+        ['answered', true],
+      ])('should fail the plan when the sign-in fails with its request %s', async(_case, answered) => {
+        await startPlan();
+
+        if (answered) {
+          await click('confirm', 1);
+          signIn();
+        }
+
+        await receive(Tag.MessageStart, '<auth-error>{"message": "OAuth2 authentication failed"}</auth-error>', Tag.MessageEnd);
+
+        expect(vm.pendingPlanning).toBe(false);
+        await expectOver(MessagePlanningStatus.Failed);
+      });
+
+      it('should leave a completed plan as it is', async() => {
+        await startPlan();
+        await click('confirm', 1);
+        signIn();
+        await receive(
+          Tag.MessageStart, plan('completed', 'completed', 'completed'), Tag.MessageEnd,
+          Tag.MessageStart, authentication(), Tag.MessageEnd
+        );
+        await click('cancel', 2);
+
+        expect(planCard().status).toBe(MessagePlanningStatus.Completed);
+      });
+    });
+
+    it.each(['before', 'after'])('should lock the chat at its opening when the suggestions load %s the request', async(order) => {
+      let loadSuggestions: any;
+
+      (globalThis.fetch as any).mockImplementation((url: string) => (url.endsWith('/complete/ui-tools') ? new Promise((resolve) => {
+        loadSuggestions = () => resolve({
+          ok:   true,
+          json: () => Promise.resolve([])
+        });
+      }) : Promise.resolve({
+        ok:   true,
+        json: () => Promise.resolve({})
+      })));
+
+      mockComponent.unmount();
+      mockStore = createStore();
+      agents.value = []; // not loaded yet
+      mountChat();
+
+      const metadata = receive('<chat-metadata>{"chatId": "chat-1", "agents": []}</chat-metadata>');
+
+      await flushPromises();
+
+      if (order === 'before') {
+        loadSuggestions();
+        await metadata;
+      }
+
+      await receive(Tag.MessageStart, authentication(), Tag.MessageEnd);
+
+      if (order === 'after') {
+        loadSuggestions();
+        await metadata;
+      }
+
+      expect(vm.messages[0].completed).toBe(true);
+      expect(vm.processingState).toStrictEqual(awaitingAuthentication);
+      expect(requests()[0].templateContent.content.agent.displayName).toBe('math-agent');
+
+      await click('confirm');
+      signIn();
+      await receive(Tag.MessageStart, Tag.MessageEnd);
+
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Continue]);
+      expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+    });
+
+    it.each([
+      ['invalid JSON', '<authentication>{"type": </authentication>'],
+      ['a url which is not https', '<authentication>{"type": "oauth2", "url": "http://idp.example/authorize", "agent": "math-agent"}</authentication>'],
+    ])('should show an error and cancel once a request with %s', async(_case, request) => {
+      vm.sendMessage('add 2 and 3', ws);
+      await flushPromises();
+      ws.send.mockClear();
+
+      await receive(Tag.MessageStart, request, Tag.MessageEnd);
+
+      expect(answers()).toStrictEqual([McpAuthenticationResponse.Cancel]);
+      expect(requests()).toHaveLength(0);
+      expect(vm.messages[vm.messages.length - 1].messageContent).toContain('ai.error.oauth2.invalidMetadata');
+      expect(vm.processingState).toStrictEqual({ phase: MessagePhase.Idle });
+    });
+
+    it('should notify the request only, and not the end of its response', async() => {
+      await startRequest(Tag.MessageEnd);
+
+      expect(mockSendNotification).toHaveBeenCalledTimes(1);
+      expect(mockSendNotification).toHaveBeenCalledWith(mockStore, expect.anything(), expect.objectContaining({ templateContent: expect.objectContaining({ component: MessageTemplateComponent.McpAuthenticationRequest }) }));
     });
   });
 });

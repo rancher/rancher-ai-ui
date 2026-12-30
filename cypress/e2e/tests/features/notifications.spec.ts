@@ -258,7 +258,8 @@ describe('Chat', () => {
 
       authRequestMessage.containsText('The tool you have selected requires authentication');
 
-      cy.window().its('__notificationBodies').should('include', 'Sign-in required to continue');
+      // The end of the response does not replace the notification of the request
+      cy.window().its('__notificationBodies').should('deep.equal', ['Sign-in required to continue']);
 
       authRequestMessage.cancelButton().click();
       authRequestMessage.isCanceled();

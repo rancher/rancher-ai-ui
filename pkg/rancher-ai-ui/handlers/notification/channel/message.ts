@@ -12,8 +12,8 @@ class NotificationMessageChannel extends NotificationChannel {
       return;
     }
 
-    // Only notify if message is actually completed
-    if (!message.completed) {
+    // Only notify if message is actually completed - a sign-in request completes once it is answered
+    if (!message.completed && !this.isAuthenticationRequest(message)) {
       return;
     }
 

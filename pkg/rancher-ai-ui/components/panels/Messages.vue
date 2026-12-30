@@ -12,6 +12,7 @@ import {
   Agent
 } from '../../types';
 import { formatMessageContent } from '../../utils/format';
+import { isPendingAuthenticationRequest } from '../../utils/validator';
 import MessageComponent from '../message/index.vue';
 import Welcome from '../message/template/Welcome.vue';
 import NoPermission from '../message/template/NoPermissions.vue';
@@ -216,6 +217,8 @@ const systemErrorMessages = computed<FormattedMessage[]>(() => {
   }));
 });
 
+const pendingAuthentication = computed(() => props.messages.some(isPendingAuthenticationRequest));
+
 const hasUserMessages = computed(() => formattedMessages.value.some((message) => message.role === Role.User));
 
 function getMessageTemplate(component: MessageTemplateComponent) {
@@ -292,6 +295,7 @@ onBeforeUnmount(() => {
         :disabled="props.disabled"
         :pending-response="props.pendingResponse"
         :pending-confirmation="props.processingState?.phase === MessagePhase.AwaitingConfirmation"
+        :pending-authentication="pendingAuthentication"
         :message="message"
         @update:message="emit('update:message', $event)"
         @send:message="emit('send:message', $event)"
